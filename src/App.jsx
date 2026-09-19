@@ -144,6 +144,69 @@ const FOOD_DB = {
   "coco rallado":          { cal:354, prot:3.3, carbs:15,   fat:33,   fiber:9   },
   "nuez de macadamia":     { cal:718, prot:7.9, carbs:14,   fat:76,   fiber:8.6 },
   "pistachos":             { cal:560, prot:20,  carbs:28,   fat:45,   fiber:10  },
+
+  // Pescados y mariscos adicionales
+  "bacalao":               { cal:82,  prot:18,  carbs:0,    fat:0.7,  fiber:0   },
+  "corvina":               { cal:95,  prot:18,  carbs:0,    fat:2,    fiber:0   },
+  "mero":                  { cal:92,  prot:19,  carbs:0,    fat:1,    fiber:0   },
+  "calamar":               { cal:92,  prot:16,  carbs:3.1,  fat:1.4,  fiber:0   },
+  "vieiras":               { cal:88,  prot:17,  carbs:2.4,  fat:0.8,  fiber:0   },
+  "langostinos":           { cal:106, prot:20,  carbs:1,    fat:1.8,  fiber:0   },
+  "trucha":                { cal:148, prot:20,  carbs:0,    fat:6.6,  fiber:0   },
+  "caballa":               { cal:205, prot:19,  carbs:0,    fat:14,   fiber:0   },
+  "anchoas":               { cal:131, prot:20,  carbs:0,    fat:4.8,  fiber:0   },
+
+  // Proteínas fitness adicionales
+  "jamón serrano":         { cal:241, prot:31,  carbs:1,    fat:13,   fiber:0   },
+  "cordero":               { cal:294, prot:25,  carbs:0,    fat:21,   fiber:0   },
+  "carne molida 95%":      { cal:137, prot:21,  carbs:0,    fat:5,    fiber:0   },
+  "proteína vegana":       { cal:380, prot:80,  carbs:5,    fat:3,    fiber:2   },
+  "caseína":               { cal:360, prot:80,  carbs:6,    fat:1,    fiber:0   },
+  "leche de soya":         { cal:33,  prot:2.8, carbs:1.8,  fat:1.8,  fiber:0.6 },
+  "skyr":                  { cal:63,  prot:11,  carbs:4,    fat:0.2,  fiber:0   },
+  "queso ricotta":         { cal:174, prot:11,  carbs:3,    fat:13,   fiber:0   },
+
+  // Legumbres y granos adicionales
+  "lentejas rojas cocidas":{ cal:106, prot:7.6, carbs:18,   fat:0.4,  fiber:4.6 },
+  "frijoles pintos cocidos":{cal:143, prot:9,   carbs:26,   fat:0.7,  fiber:9   },
+  "trigo sarraceno cocido":{ cal:92,  prot:3.4, carbs:20,   fat:0.6,  fiber:2.7 },
+  "cebada cocida":         { cal:123, prot:2.3, carbs:28,   fat:0.4,  fiber:3.8 },
+  "pan de centeno":        { cal:259, prot:8.5, carbs:48,   fat:3.3,  fiber:5.8 },
+  "galleta de arroz":      { cal:387, prot:8,   carbs:82,   fat:2.8,  fiber:1.5 },
+  "barra de proteína":     { cal:350, prot:30,  carbs:35,   fat:10,   fiber:5   },
+
+  // Frutas adicionales
+  "arándanos":             { cal:57,  prot:0.7, carbs:14,   fat:0.3,  fiber:2.4 },
+  "moras":                 { cal:43,  prot:1.4, carbs:10,   fat:0.5,  fiber:5.3 },
+  "cerezas":               { cal:63,  prot:1.1, carbs:16,   fat:0.2,  fiber:2.1 },
+  "ciruela":               { cal:46,  prot:0.7, carbs:11,   fat:0.3,  fiber:1.4 },
+  "higo":                  { cal:74,  prot:0.8, carbs:19,   fat:0.3,  fiber:2.9 },
+  "dátil":                 { cal:282, prot:2.5, carbs:75,   fat:0.4,  fiber:8   },
+  "agua de coco":          { cal:19,  prot:0.7, carbs:3.7,  fat:0.2,  fiber:1.1 },
+
+  // Verduras adicionales (varias muy latinas)
+  "espárragos":            { cal:20,  prot:2.2, carbs:3.9,  fat:0.1,  fiber:2.1 },
+  "alcachofa":             { cal:47,  prot:3.3, carbs:11,   fat:0.2,  fiber:5.4 },
+  "arúgula":               { cal:25,  prot:2.6, carbs:3.7,  fat:0.7,  fiber:1.6 },
+  "acelga":                { cal:19,  prot:1.8, carbs:3.7,  fat:0.2,  fiber:1.6 },
+  "calabaza":              { cal:26,  prot:1,   carbs:6.5,  fat:0.1,  fiber:0.5 },
+  "nabo":                  { cal:28,  prot:0.9, carbs:6.4,  fat:0.1,  fiber:1.8 },
+  "rábano":                { cal:16,  prot:0.7, carbs:3.4,  fat:0.1,  fiber:1.6 },
+  "coles de bruselas":     { cal:43,  prot:3.4, carbs:9,    fat:0.3,  fiber:3.8 },
+  "jícama":                { cal:38,  prot:0.7, carbs:8.8,  fat:0.1,  fiber:4.9 },
+  "chayote":               { cal:19,  prot:0.8, carbs:4.5,  fat:0.1,  fiber:1.7 },
+  "palmito":               { cal:28,  prot:2.5, carbs:4.6,  fat:0.6,  fiber:2.4 },
+
+  // Grasas y semillas adicionales
+  "avellanas":             { cal:628, prot:15,  carbs:17,   fat:61,   fiber:9.7 },
+  "anacardos":             { cal:553, prot:18,  carbs:30,   fat:44,   fiber:3.3 },
+  "semillas de linaza":    { cal:534, prot:18,  carbs:29,   fat:42,   fiber:27  },
+  "aceite de aguacate":    { cal:884, prot:0,   carbs:0,    fat:100,  fiber:0   },
+  "tahini":                { cal:595, prot:17,  carbs:21,   fat:54,   fiber:9.3 },
+
+  // Bebidas
+  "café negro":            { cal:2,   prot:0.3, carbs:0,    fat:0,    fiber:0   },
+  "té verde":              { cal:1,   prot:0,   carbs:0,    fat:0,    fiber:0   },
 }
 
 // Grasas/extras que la IA de foto casi siempre subestima o no ve (aceite absorbido,
