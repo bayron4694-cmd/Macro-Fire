@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeMacroPlan, computeAdaptiveSuggestion, computeStreak, GOAL_PRESETS, ACTIVITY_MULTIPLIERS } from './calculations'
+import { computeMacroPlan, computeAdaptiveSuggestion, computeStreak, computeMicronutrientTotals, GOAL_PRESETS, ACTIVITY_MULTIPLIERS, MICRONUTRIENT_DB } from './calculations'
 
 describe('computeMacroPlan', () => {
   it('matches the Mifflin-St Jeor formula for men', () => {
@@ -143,5 +143,45 @@ describe('computeStreak', () => {
     const r = computeStreak(days, from, now)
     expect(r.current).toBe(2)
     expect(r.best).toBe(5)
+  })
+})
+
+describe('computeMicronutrientTotals', () => {
+  it('scales micronutrients by grams logged', () => {
+    const meals = [{ name:'naranja', grams:200 }]
+    const r = computeMicronutrientTotals(meals)
+    expect(r.vitaminC).toBe(MICRONUTRIENT_DB['naranja'].vitaminC * 2)
+    expect(r.coveredCount).toBe(1)
+    expect(r.totalCount).toBe(1)
+  })
+
+  it('sums micronutrients across multiple matched meals', () => {
+    const meals = [{ name:'naranja', grams:100 }, { name:'espinaca', grams:100 }]
+    const r = computeMicronutrientTotals(meals)
+    expect(r.vitaminC).toBe(MICRONUTRIENT_DB['naranja'].vitaminC + MICRONUTRIENT_DB['espinaca'].vitaminC)
+    expect(r.iron).toBe(MICRONUTRIENT_DB['espinaca'].iron)
+    expect(r.coveredCount).toBe(2)
+  })
+
+  it('ignores meals with no micronutrient data (e.g. from AI photo or barcode) without crashing', () => {
+    const meals = [{ name:'plato escaneado sin match', grams:150 }, { name:'naranja', grams:100 }]
+    const r = computeMicronutrientTotals(meals)
+    expect(r.coveredCount).toBe(1)
+    expect(r.totalCount).toBe(2)
+    expect(r.vitaminC).toBe(MICRONUTRIENT_DB['naranja'].vitaminC)
+  })
+
+  it('defaults to 100g when grams is missing', () => {
+    const meals = [{ name:'naranja' }]
+    const r = computeMicronutrientTotals(meals)
+    expect(r.vitaminC).toBe(MICRONUTRIENT_DB['naranja'].vitaminC)
+  })
+
+  it('returns all-zero totals for an empty meal list', () => {
+    const r = computeMicronutrientTotals([])
+    expect(r.iron).toBe(0)
+    expect(r.calcium).toBe(0)
+    expect(r.coveredCount).toBe(0)
+    expect(r.totalCount).toBe(0)
   })
 })

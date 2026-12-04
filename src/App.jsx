@@ -4,7 +4,7 @@ import { supabase, signOut, getMeals, addMeal, deleteMeal, clearMeals,
   getWeightLog, addWeight, savePlan, getLatestPlan } from './lib/supabase'
 import Auth from './components/Auth'
 import { T, applyTheme, getStoredTheme } from './theme'
-import { GOAL_PRESETS, ACTIVITY_MULTIPLIERS, computeMacroPlan, computeAdaptiveSuggestion, computeStreak } from './lib/calculations'
+import { GOAL_PRESETS, ACTIVITY_MULTIPLIERS, computeMacroPlan, computeAdaptiveSuggestion, computeStreak, computeMicronutrientTotals, MICRONUTRIENT_RDA } from './lib/calculations'
 
 // ─── FOOD DATABASE ────────────────────────────────────────────────────────────
 const FOOD_DB = {
@@ -621,6 +621,7 @@ function MacroFireApp({ session, themeMode, toggleTheme }) {
 
   const calLeft = goals ? goals.target_cal - totals.cal : null
   const calPct  = goals ? Math.min((totals.cal/goals.target_cal)*100,100) : 0
+  const micros  = computeMicronutrientTotals(meals)
 
   // ── Food ───────────────────────────────────────────────────────────────────
   const onFoodChange = v => {
@@ -1058,6 +1059,31 @@ Escribe el JSON entre estos markers:
                 <MacroRow label="Grasas" value={totals.fat} max={goals.fat} color={T.fat}/>
               </div>}
             </Card>
+
+            {micros.coveredCount>0&&(
+              <Card style={{marginBottom:12}}>
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',marginBottom:10}}>
+                  <SLabel>Micronutrientes de hoy</SLabel>
+                  <span style={{fontSize:9,color:T.muted}}>{micros.coveredCount}/{micros.totalCount} alimentos con datos</span>
+                </div>
+                <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginBottom:8}}>
+                  {[{l:'Hierro',k:'iron',u:'mg',c:T.fat,bg:T.fatBg},{l:'Calcio',k:'calcium',u:'mg',c:T.blue,bg:T.blueBg},{l:'Vitamina C',k:'vitaminC',u:'mg',c:T.carbs,bg:T.carbsBg},{l:'Potasio',k:'potassium',u:'mg',c:T.prot,bg:T.protBg}].map(n=>{
+                    const rda = MICRONUTRIENT_RDA[n.k]
+                    const pct = Math.min(Math.round((micros[n.k]/rda)*100),999)
+                    return (
+                      <div key={n.k} style={{background:n.bg,borderRadius:10,padding:'8px 10px'}}>
+                        <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline'}}>
+                          <span style={{fontSize:10,fontWeight:700,color:n.c}}>{n.l}</span>
+                          <span style={{fontSize:9,color:n.c,opacity:.7}}>{pct}%</span>
+                        </div>
+                        <div style={{fontSize:15,fontWeight:800,color:n.c,fontFamily:"'Syne',sans-serif"}}>{micros[n.k]}{n.u}</div>
+                      </div>
+                    )
+                  })}
+                </div>
+                <div style={{fontSize:9,color:T.muted,lineHeight:1.5}}>Referencia general para un adulto — no reemplaza una recomendación personalizada. Cobertura parcial: solo los alimentos de la base de datos manual tienen estos datos; lo agregado por IA Foto o escáner aún no suma aquí.</div>
+              </Card>
+            )}
 
             <Card style={{marginBottom:12}}>
               <SLabel>Agregar alimento</SLabel>
