@@ -1,14 +1,8 @@
 import { useState } from 'react'
 import { signIn, signUp } from '../lib/supabase'
+import { T } from '../theme'
 
-const T = {
-  bg:"#FAFAF8", surface:"#FFFFFF", border:"#EBEBE6",
-  text:"#0D0D0D", sub:"#6B6B6B", muted:"#B0B0A8",
-  prot:"#2E6B4F", protBg:"#EEF5F1",
-  err:"#9B2C2C", errBg:"#FDF0F0",
-}
-
-export default function Auth() {
+export default function Auth({ themeMode, toggleTheme }) {
   const [mode, setMode]         = useState('login') // 'login' | 'register'
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
@@ -44,7 +38,12 @@ export default function Auth() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+    <div style={{ minHeight: '100vh', background: T.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, position: 'relative' }}>
+      {toggleTheme && (
+        <button onClick={toggleTheme} title="Cambiar tema" style={{ position: 'absolute', top: 20, right: 20, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 10, width: 38, height: 38, cursor: 'pointer', fontSize: 16 }}>
+          {themeMode === 'dark' ? '☀️' : '🌙'}
+        </button>
+      )}
       <div style={{ width: '100%', maxWidth: 400 }}>
 
         {/* Brand */}
@@ -89,7 +88,7 @@ export default function Auth() {
             </div>
           )}
 
-          <button onClick={handleSubmit} disabled={loading} style={{ background: T.text, border: 'none', borderRadius: 12, color: '#fff', fontWeight: 700, padding: '14px 20px', cursor: loading ? 'not-allowed' : 'pointer', fontSize: 14, width: '100%', opacity: loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
+          <button onClick={handleSubmit} disabled={loading} style={{ background: T.text, border: 'none', borderRadius: 12, color: T.textInverse, fontWeight: 700, padding: '14px 20px', cursor: loading ? 'not-allowed' : 'pointer', fontSize: 14, width: '100%', opacity: loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
             {loading ? 'Cargando…' : mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
           </button>
 

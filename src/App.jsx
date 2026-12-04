@@ -3,6 +3,7 @@ import { supabase, signOut, getMeals, addMeal, deleteMeal, clearMeals,
   getMealsHistory, getGoals, upsertGoals, getProfile, upsertProfile,
   getWeightLog, addWeight, savePlan, getLatestPlan } from './lib/supabase'
 import Auth from './components/Auth'
+import { T, applyTheme, getStoredTheme } from './theme'
 
 // ─── FOOD DATABASE ────────────────────────────────────────────────────────────
 const FOOD_DB = {
@@ -267,19 +268,8 @@ const computeAdaptiveSuggestion = (weightLog, mealHistory, goals) => {
 }
 
 // ─── THEME ────────────────────────────────────────────────────────────────────
-const T = {
-  bg:"#FAFAF8", surface:"#FFFFFF", border:"#EBEBE6", borderHi:"#D4D4CC",
-  text:"#0D0D0D", sub:"#6B6B6B", muted:"#B0B0A8",
-  prot:"#2E6B4F", protBg:"#EEF5F1",
-  carbs:"#7A5C1E", carbsBg:"#F7F1E6",
-  fat:"#7A3030",  fatBg:"#F5EDED",
-  blue:"#1D4ED8", blueBg:"#EFF6FF",
-  ok:"#2E6B4F", okBg:"#EEF5F1",
-  warn:"#7A5C1E", warnBg:"#F7F1E6",
-  err:"#9B2C2C", errBg:"#FDF0F0",
-  sh:"0 1px 3px rgba(0,0,0,0.05), 0 4px 12px rgba(0,0,0,0.04)",
-  shSm:"0 1px 2px rgba(0,0,0,0.06)",
-}
+// T vive en theme.js (compartido con Auth.jsx) para que el modo oscuro aplique
+// también en la pantalla de login.
 
 // ─── ATOMS ────────────────────────────────────────────────────────────────────
 const Card = ({ children, style={} }) => (
@@ -292,7 +282,7 @@ const Inp = ({ style={}, ...p }) => (
   <input style={{ background:T.bg, border:`1.5px solid ${T.border}`, borderRadius:10, color:T.text, padding:"11px 14px", fontSize:14, outline:"none", width:"100%", transition:"border-color 0.15s", ...style }} {...p}/>
 )
 const BtnPrimary = ({ children, style={}, ...p }) => (
-  <button style={{ background:T.text, border:"none", borderRadius:12, color:"#fff", fontWeight:700, padding:"13px 20px", cursor:"pointer", fontSize:14, width:"100%", transition:"opacity 0.15s", ...style }} {...p}>{children}</button>
+  <button style={{ background:T.text, border:"none", borderRadius:12, color:T.textInverse, fontWeight:700, padding:"13px 20px", cursor:"pointer", fontSize:14, width:"100%", transition:"opacity 0.15s", ...style }} {...p}>{children}</button>
 )
 const BtnGhost = ({ children, style={}, ...p }) => (
   <button style={{ background:T.surface, border:`1.5px solid ${T.border}`, borderRadius:12, color:T.sub, fontWeight:600, padding:"11px 16px", cursor:"pointer", fontSize:13, transition:"all 0.15s", ...style }} {...p}>{children}</button>
@@ -490,7 +480,7 @@ const Onboarding = ({ userId, onComplete, onSkip }) => {
             </div>
             <div style={{ display:'flex', gap:8 }}>
               {['male','female'].map(s=>(
-                <button key={s} onClick={()=>set({sex:s})} style={{ flex:1, padding:11, border:`1.5px solid ${ob.sex===s?T.text:T.border}`, borderRadius:10, background:ob.sex===s?T.text:T.surface, color:ob.sex===s?'#fff':T.sub, cursor:'pointer', fontSize:13, fontWeight:600, transition:'all .15s' }}>{s==='male'?'Hombre':'Mujer'}</button>
+                <button key={s} onClick={()=>set({sex:s})} style={{ flex:1, padding:11, border:`1.5px solid ${ob.sex===s?T.text:T.border}`, borderRadius:10, background:ob.sex===s?T.text:T.surface, color:ob.sex===s?T.textInverse:T.sub, cursor:'pointer', fontSize:13, fontWeight:600, transition:'all .15s' }}>{s==='male'?'Hombre':'Mujer'}</button>
               ))}
             </div>
           </div>}
@@ -509,7 +499,7 @@ const Onboarding = ({ userId, onComplete, onSkip }) => {
               {Object.entries(OB_GOAL_META).map(([g,m])=>(
                 <button key={g} onClick={()=>set({goal:g})} style={{ padding:'13px 12px', border:`1.5px solid ${ob.goal===g?T.text:T.border}`, borderRadius:12, background:ob.goal===g?T.text:T.surface, cursor:'pointer', textAlign:'left', transition:'all .15s' }}>
                   <div style={{ fontSize:16, marginBottom:4 }}>{m.icon}</div>
-                  <div style={{ fontSize:12, fontWeight:700, color:ob.goal===g?'#fff':T.text }}>{g}</div>
+                  <div style={{ fontSize:12, fontWeight:700, color:ob.goal===g?T.textInverse:T.text }}>{g}</div>
                   <div style={{ fontSize:9, color:ob.goal===g?'rgba(255,255,255,.5)':T.muted, marginTop:2 }}>{m.sub}</div>
                 </button>
               ))}
@@ -546,6 +536,13 @@ const Onboarding = ({ userId, onComplete, onSkip }) => {
 export default function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [themeMode, setThemeMode] = useState(getStoredTheme)
+
+  const toggleTheme = () => setThemeMode(m => {
+    const next = m === 'dark' ? 'light' : 'dark'
+    applyTheme(next)
+    return next
+  })
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -564,12 +561,12 @@ export default function App() {
     </div>
   )
 
-  if (!session) return <Auth/>
-  return <MacroFireApp session={session}/>
+  if (!session) return <Auth themeMode={themeMode} toggleTheme={toggleTheme}/>
+  return <MacroFireApp session={session} themeMode={themeMode} toggleTheme={toggleTheme}/>
 }
 
 // ─── MAIN TRACKER APP ─────────────────────────────────────────────────────────
-function MacroFireApp({ session }) {
+function MacroFireApp({ session, themeMode, toggleTheme }) {
   const userId = session.user.id
   const today  = new Date().toISOString().split('T')[0]
 
@@ -1070,6 +1067,9 @@ Escribe el JSON entre estos markers:
                 <div style={{fontSize:11,color:T.prot,fontWeight:700}}>{goals.target_cal} kcal</div>
                 <div style={{fontSize:8,color:T.prot,opacity:.6}}>{goals.cal_fixed<0?'–300 déficit':goals.cal_fixed>0?'+300 superávit':'Mantenimiento'}</div>
               </div>}
+              <button onClick={toggleTheme} title="Cambiar tema" style={{background:'none',border:`1px solid ${T.border}`,borderRadius:8,color:T.muted,cursor:'pointer',fontSize:13,padding:'5px 8px'}}>
+                {themeMode==='dark'?'☀️':'🌙'}
+              </button>
               <button onClick={()=>signOut()} style={{background:'none',border:`1px solid ${T.border}`,borderRadius:8,color:T.muted,cursor:'pointer',fontSize:11,padding:'5px 10px',fontFamily:'inherit',fontWeight:600}}>
                 Salir
               </button>
@@ -1283,7 +1283,7 @@ Escribe el JSON entre estos markers:
                 <div style={{fontSize:11,fontWeight:600,color:T.sub,marginBottom:7}}>Sexo biológico</div>
                 <div style={{display:'flex',gap:8}}>
                   {['male','female'].map(s=>(
-                    <button key={s} onClick={()=>setCalc(p=>({...p,sex:s}))} style={{flex:1,padding:'11px',border:`1.5px solid ${calc.sex===s?T.text:T.border}`,borderRadius:10,background:calc.sex===s?T.text:T.surface,color:calc.sex===s?'#fff':T.sub,cursor:'pointer',fontSize:13,fontWeight:600,transition:'all .15s'}}>{s==='male'?'Hombre':'Mujer'}</button>
+                    <button key={s} onClick={()=>setCalc(p=>({...p,sex:s}))} style={{flex:1,padding:'11px',border:`1.5px solid ${calc.sex===s?T.text:T.border}`,borderRadius:10,background:calc.sex===s?T.text:T.surface,color:calc.sex===s?T.textInverse:T.sub,cursor:'pointer',fontSize:13,fontWeight:600,transition:'all .15s'}}>{s==='male'?'Hombre':'Mujer'}</button>
                   ))}
                 </div>
               </div>
@@ -1295,7 +1295,7 @@ Escribe el JSON entre estos markers:
                 {Object.entries(GOAL_META).map(([g,m])=>(
                   <button key={g} onClick={()=>setCalc(p=>({...p,goal:g}))} style={{padding:'14px 12px',border:`1.5px solid ${calc.goal===g?T.text:T.border}`,borderRadius:12,background:calc.goal===g?T.text:T.surface,cursor:'pointer',textAlign:'left',transition:'all .15s'}}>
                     <div style={{fontSize:18,marginBottom:5}}>{m.icon}</div>
-                    <div style={{fontSize:12,fontWeight:700,color:calc.goal===g?'#fff':T.text}}>{g}</div>
+                    <div style={{fontSize:12,fontWeight:700,color:calc.goal===g?T.textInverse:T.text}}>{g}</div>
                     <div style={{fontSize:10,color:calc.goal===g?'rgba(255,255,255,.5)':T.muted,marginTop:2}}>{m.sub}</div>
                   </button>
                 ))}
@@ -1487,14 +1487,14 @@ Escribe el JSON entre estos markers:
                     <div key={f.k}><div style={{fontSize:11,fontWeight:600,color:T.sub,marginBottom:5}}>{f.l}</div><Inp type="number" value={context[f.k]} onChange={e=>setContext(p=>({...p,[f.k]:e.target.value}))} placeholder={f.p}/></div>
                   ))}
                 </div>
-                <div><div style={{fontSize:11,fontWeight:600,color:T.sub,marginBottom:7}}>Sexo biológico</div><div style={{display:'flex',gap:8}}>{['male','female'].map(s=><button key={s} onClick={()=>setContext(p=>({...p,sex:s}))} style={{flex:1,padding:'10px',border:`1.5px solid ${context.sex===s?T.text:T.border}`,borderRadius:10,background:context.sex===s?T.text:T.surface,color:context.sex===s?'#fff':T.sub,cursor:'pointer',fontSize:13,fontWeight:600,transition:'all .15s'}}>{s==='male'?'Hombre':'Mujer'}</button>)}</div></div>
+                <div><div style={{fontSize:11,fontWeight:600,color:T.sub,marginBottom:7}}>Sexo biológico</div><div style={{display:'flex',gap:8}}>{['male','female'].map(s=><button key={s} onClick={()=>setContext(p=>({...p,sex:s}))} style={{flex:1,padding:'10px',border:`1.5px solid ${context.sex===s?T.text:T.border}`,borderRadius:10,background:context.sex===s?T.text:T.surface,color:context.sex===s?T.textInverse:T.sub,cursor:'pointer',fontSize:13,fontWeight:600,transition:'all .15s'}}>{s==='male'?'Hombre':'Mujer'}</button>)}</div></div>
               </Card>
               <Card style={{marginBottom:12}}>
                 <SLabel>Objetivo y actividad</SLabel>
                 <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginBottom:12}}>
                   {Object.keys(GOAL_PRESETS).map(g=>(
                     <button key={g} onClick={()=>setContext(p=>({...p,goal:g}))} style={{padding:'13px 12px',border:`1.5px solid ${context.goal===g?T.text:T.border}`,borderRadius:12,background:context.goal===g?T.text:T.surface,cursor:'pointer',textAlign:'left',transition:'all .15s'}}>
-                      <div style={{fontSize:12,fontWeight:700,color:context.goal===g?'#fff':T.text}}>{g}</div>
+                      <div style={{fontSize:12,fontWeight:700,color:context.goal===g?T.textInverse:T.text}}>{g}</div>
                       <div style={{fontSize:9,color:context.goal===g?'rgba(255,255,255,.5)':T.muted,marginTop:2}}>{GOAL_PRESETS[g].note.slice(0,44)}…</div>
                     </button>
                   ))}
@@ -1517,7 +1517,7 @@ Escribe el JSON entre estos markers:
               </Card>}
             </>)}
             {plan&&!planLoad&&<div className="fade-up">
-              <div style={{background:T.text,borderRadius:16,padding:'20px',marginBottom:12,color:'#fff'}}>
+              <div style={{background:'#0D0D0D',borderRadius:16,padding:'20px',marginBottom:12,color:'#fff'}}>
                 <div style={{fontSize:10,opacity:.5,textTransform:'uppercase',letterSpacing:'0.12em',marginBottom:7}}>Plan generado para</div>
                 <div style={{fontSize:19,fontWeight:800,fontFamily:"'Syne',sans-serif",letterSpacing:'-0.3px',marginBottom:14}}>{context.name||'Tu plan'} — {context.goal}</div>
                 <div style={{display:'flex',gap:8}}>
