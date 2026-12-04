@@ -377,6 +377,69 @@ const BarcodeScanner = ({ onDetected, onClose }) => {
   )
 }
 
+// ─── PRECIOS / FREEMIUM ───────────────────────────────────────────────────────
+// Límites del plan gratuito. Solo UI + conteo local (localStorage) — no hay
+// cobro real todavía. Para activarlo de verdad hace falta conectar un
+// procesador de pagos (Stripe u otro) con credenciales propias del usuario.
+export const FREE_LIMITS = { aiPhoto: 5, aiPlan: 1 }
+const monthKey = () => new Date().toISOString().slice(0,7) // "YYYY-MM"
+export const getUsage = (userId, feature) => {
+  try { return Number(localStorage.getItem(`macrofire:usage:${feature}:${monthKey()}:${userId}`)) || 0 } catch { return 0 }
+}
+export const bumpUsage = (userId, feature) => {
+  try {
+    const key = `macrofire:usage:${feature}:${monthKey()}:${userId}`
+    localStorage.setItem(key, String(getUsage(userId, feature) + 1))
+  } catch {}
+}
+
+const PRICING_TIERS = [
+  { id:'free', name:'Gratis', price:'$0', period:'siempre', features:[
+      'Registro manual ilimitado', 'Calculadora de macros', 'Racha y auto-ajuste de metas', 'Escáner de código de barras',
+      `${FREE_LIMITS.aiPhoto} análisis de foto IA / mes`, `${FREE_LIMITS.aiPlan} plan nutricional IA / mes`,
+    ] },
+  { id:'pro', name:'Pro', price:'$4.99', period:'/mes', recommended:true, note:'o $39.99/año (ahorras 33%)', features:[
+      'Todo lo de Gratis', 'IA Foto ilimitada', 'Planes nutricionales IA ilimitados', 'Soporte prioritario',
+    ] },
+]
+
+const PricingScreen = ({ onClose }) => (
+  <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.6)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center', padding:20, overflowY:'auto' }}>
+    <div style={{ background:T.bg, borderRadius:20, padding:24, width:'100%', maxWidth:420, maxHeight:'90vh', overflowY:'auto', position:'relative' }}>
+      <button onClick={onClose} style={{ position:'absolute', top:16, right:16, background:T.surface, border:`1px solid ${T.border}`, borderRadius:20, width:32, height:32, cursor:'pointer', color:T.muted, fontSize:16 }}>×</button>
+      <div style={{ textAlign:'center', marginBottom:20 }}>
+        <div style={{ fontSize:22, fontFamily:"'Syne',sans-serif", fontWeight:800, color:T.text }}>Mejora tu plan</div>
+        <div style={{ fontSize:12, color:T.muted, marginTop:4 }}>Lo que ya usas gratis sigue gratis — Pro solo quita los límites de IA</div>
+      </div>
+      {PRICING_TIERS.map(tier => (
+        <div key={tier.id} style={{ background:T.surface, border:`1.5px solid ${tier.recommended?T.prot:T.border}`, borderRadius:16, padding:18, marginBottom:12, position:'relative' }}>
+          {tier.recommended && <div style={{ position:'absolute', top:-10, left:16, background:T.prot, color:T.textInverse, fontSize:10, fontWeight:700, padding:'3px 10px', borderRadius:20 }}>RECOMENDADO</div>}
+          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'baseline', marginBottom:4 }}>
+            <span style={{ fontSize:16, fontWeight:800, color:T.text }}>{tier.name}</span>
+            <span><span style={{ fontSize:20, fontWeight:800, color:T.text }}>{tier.price}</span><span style={{ fontSize:12, color:T.muted }}>{tier.period}</span></span>
+          </div>
+          {tier.note && <div style={{ fontSize:11, color:T.prot, fontWeight:600, marginBottom:8 }}>{tier.note}</div>}
+          <div style={{ marginTop:10 }}>
+            {tier.features.map((f,i) => (
+              <div key={i} style={{ display:'flex', gap:8, alignItems:'flex-start', fontSize:12.5, color:T.sub, marginBottom:6 }}>
+                <span style={{ color:T.prot }}>✓</span><span>{f}</span>
+              </div>
+            ))}
+          </div>
+          {tier.id==='pro' && (
+            <BtnPrimary style={{ marginTop:12, background:T.prot }} onClick={() => alert('Esta es la vista previa de la función — para cobrar de verdad hace falta conectar Stripe (u otro procesador) con tus propias credenciales.')}>
+              Elegir Pro
+            </BtnPrimary>
+          )}
+        </div>
+      ))}
+      <div style={{ fontSize:10, color:T.muted, textAlign:'center', marginTop:8, lineHeight:1.5 }}>
+        Precios de referencia, ajustables. Ningún cobro real se procesa todavía.
+      </div>
+    </div>
+  </div>
+)
+
 // ─── ONBOARDING ───────────────────────────────────────────────────────────────
 const OB_GOAL_META = { 'Pérdida de Grasa':{icon:'↓',sub:'Déficit de 300 kcal'}, 'Mantenimiento':{icon:'⟷',sub:'Calorías de mantenimiento'}, 'Ganancia Muscular':{icon:'↑',sub:'Superávit de 300 kcal'}, 'Rendimiento':{icon:'⚡',sub:'Enfocado en rendimiento'} }
 
@@ -542,6 +605,8 @@ function MacroFireApp({ session, themeMode, toggleTheme }) {
   })
   const [showScanner, setShowScanner] = useState(false)
   const [scanState, setScanState]     = useState(null)
+  const [showPricing, setShowPricing] = useState(false)
+  const [usageTick, setUsageTick]     = useState(0) // fuerza re-render tras bumpUsage
 
   // Calculator
   const [calc, setCalc]     = useState({ weight:'', height:'', age:'', sex:'male', activity:'1.55', goal:'Mantenimiento' })
@@ -802,6 +867,7 @@ Escribe el JSON entre estos markers:
       const prot=n(parsed.protein,20),carbs=n(parsed.carbs,30),fat=n(parsed.fat,10)
       const calFM=Math.round(prot*4+carbs*4+fat*9), calR=Math.round(n(parsed.calories,calFM))
       setAiRes({ description:String(parsed.description||'Plato'), portionEstimate:String(Math.round(parseFloat(parsed.portionEstimate)||200)), calories:Math.abs(calFM-calR)/Math.max(calR,1)<0.10?Math.round((calFM+calR)/2):calFM, protein:prot, carbs, fat, fiber:n(parsed.fiber,0), confidence:['alta','media','baja'].includes(parsed.confidence)?parsed.confidence:'media', items:Array.isArray(parsed.items)?parsed.items:[], notes:String(parsed.notes||'') })
+      bumpUsage(userId,'aiPhoto'); setUsageTick(t=>t+1)
     } catch(e){ setAiErr(e.message) }
     setAiLoad(false); setAiProg(0)
   }
@@ -880,6 +946,7 @@ Escribe el JSON entre estos markers:
       const plan_semanal = [...(p1.dias||[]), ...(p2.dias_resto||[])]
       const combined={...p1, plan_semanal, lista_mercado:p2.lista_mercado, hidratacion:p2.hidratacion, suplementos:p2.suplementos, consejos:p2.consejos, _context:{...context,targetKcal,protG,carbsG,fatG,tdee}}
       setPlan(combined)
+      bumpUsage(userId,'aiPlan'); setUsageTick(t=>t+1)
       try { await savePlan(userId, combined, context) } catch(e){ console.error('Save plan error:',e) }
     } catch(e){ setPlanErr(e.message) }
     setPlanLoad(false)
@@ -982,6 +1049,7 @@ Escribe el JSON entre estos markers:
   return (
     <div style={{minHeight:'100vh',background:T.bg,color:T.text,fontFamily:"'DM Sans',sans-serif"}}>
       {showScanner && <BarcodeScanner onDetected={handleBarcodeDetected} onClose={()=>setShowScanner(false)}/>}
+      {showPricing && <PricingScreen onClose={()=>setShowPricing(false)}/>}
       {/* HEADER */}
       <header style={{background:T.surface,borderBottom:`1px solid ${T.border}`,position:'sticky',top:0,zIndex:50}}>
         <div style={{maxWidth:540,margin:'0 auto',padding:'0 16px'}}>
@@ -1002,6 +1070,9 @@ Escribe el JSON entre estos markers:
                 <div style={{fontSize:11,color:T.prot,fontWeight:700}}>{goals.target_cal} kcal</div>
                 <div style={{fontSize:8,color:T.prot,opacity:.6}}>{goals.cal_fixed<0?'–300 déficit':goals.cal_fixed>0?'+300 superávit':'Mantenimiento'}</div>
               </div>}
+              <button onClick={()=>setShowPricing(true)} title="Mejorar a Pro" style={{background:'#FFF4E8',border:'1px solid #F5A62344',borderRadius:8,color:'#B35C1E',cursor:'pointer',fontSize:11,fontWeight:700,padding:'5px 9px'}}>
+                ⭐ Pro
+              </button>
               <button onClick={toggleTheme} title="Cambiar tema" style={{background:'none',border:`1px solid ${T.border}`,borderRadius:8,color:T.muted,cursor:'pointer',fontSize:13,padding:'5px 8px'}}>
                 {themeMode==='dark'?'☀️':'🌙'}
               </button>
@@ -1306,6 +1377,12 @@ Escribe el JSON entre estos markers:
               <div style={{fontSize:26,fontFamily:"'Syne',sans-serif",fontWeight:800,letterSpacing:'-0.5px'}}>IA Foto</div>
               <div style={{fontSize:13,color:T.muted,marginTop:4}}>Análisis visual o ingreso manual de pesos</div>
             </div>
+            {(() => { const used = getUsage(userId,'aiPhoto'); const atLimit = used>=FREE_LIMITS.aiPhoto; return (
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',background:atLimit?'#FDF0F0':T.bg,border:atLimit?`1px solid ${T.err}33`:'none',borderRadius:10,padding:'8px 12px',marginBottom:14}}>
+                <span style={{fontSize:11,color:atLimit?T.err:T.muted,fontWeight:600}}>{atLimit?'Llegaste al límite gratis de análisis este mes':`${used}/${FREE_LIMITS.aiPhoto} análisis de foto gratis este mes`}</span>
+                {atLimit&&<button onClick={()=>setShowPricing(true)} style={{background:'none',border:'none',color:T.err,fontWeight:700,fontSize:11,cursor:'pointer',textDecoration:'underline'}}>Mejorar a Pro</button>}
+              </div>
+            )})()}
             <div style={{display:'flex',gap:8,marginBottom:14,background:T.bg,borderRadius:12,padding:4}}>
               {[{id:'ai',label:'📸 Análisis por foto',sub:'~70-80% precisión'},{id:'manual',label:'⚖️ Ingreso manual',sub:'~98% precisión'}].map(m=>(
                 <button key={m.id} onClick={()=>setPhotoMode(m.id)} style={{flex:1,padding:'10px 8px',border:'none',borderRadius:9,background:photoMode===m.id?T.surface:T.bg,cursor:'pointer',textAlign:'center',boxShadow:photoMode===m.id?T.shSm:'none',transition:'all .2s'}}>
@@ -1438,6 +1515,12 @@ Escribe el JSON entre estos markers:
               <div style={{fontSize:26,fontFamily:"'Syne',sans-serif",fontWeight:800,letterSpacing:'-0.5px'}}>Mi Plan</div>
               <div style={{fontSize:13,color:T.muted,marginTop:4}}>Plan semanal personalizado con base científica</div>
             </div>
+            {(() => { const used = getUsage(userId,'aiPlan'); const atLimit = used>=FREE_LIMITS.aiPlan; return (
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',background:atLimit?'#FDF0F0':T.bg,border:atLimit?`1px solid ${T.err}33`:'none',borderRadius:10,padding:'8px 12px',marginBottom:14}}>
+                <span style={{fontSize:11,color:atLimit?T.err:T.muted,fontWeight:600}}>{atLimit?'Llegaste al límite gratis de planes este mes':`${used}/${FREE_LIMITS.aiPlan} plan IA gratis este mes`}</span>
+                {atLimit&&<button onClick={()=>setShowPricing(true)} style={{background:'none',border:'none',color:T.err,fontWeight:700,fontSize:11,cursor:'pointer',textDecoration:'underline'}}>Mejorar a Pro</button>}
+              </div>
+            )})()}
             {!plan&&(<>
               <Card style={{marginBottom:12}}>
                 <SLabel>Datos personales</SLabel>
