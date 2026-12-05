@@ -1,0 +1,12 @@
+# MACRO FIRE
+
+> App de nutrición y seguimiento de macros con IA. Registro de comidas, calculadora de macros (Mifflin-St Jeor), análisis de comida por foto con IA, plan nutricional semanal con IA, auto-ajuste de metas, racha de registro, escáner de código de barras.
+
+MACRO FIRE ayuda a las personas a llevar su nutrición de forma más simple y honesta que otras apps de la categoría. Se diferencia por: dejar confirmar ingredientes con grasas ocultas antes del análisis por foto (en vez de fingir que una foto siempre es exacta), ofrecer un modo manual de alta precisión con báscula, y recalcular las metas calóricas automáticamente según el progreso real del usuario (peso vs. calorías registradas), siempre pidiendo aprobación antes de aplicar el cambio.
+
+El plan gratuito incluye registro manual ilimitado, calculadora de macros, racha de registro, auto-ajuste de metas y escáner de código de barras. El plan Pro quita el límite mensual de análisis de foto con IA y de generación de planes nutricionales con IA.
+
+MACRO FIRE no reemplaza el consejo de un profesional de salud o nutrición; sus estimaciones y planes son orientativos.
+
+- Página de inicio: https://macro-fire-five.vercel.app/bienvenida
+- Privacidad y términos: https://macro-fire-five.vercel.app/privacidad

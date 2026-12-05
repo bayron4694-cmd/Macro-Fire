@@ -3,6 +3,8 @@ import { supabase, signOut, getMeals, addMeal, deleteMeal, clearMeals,
   getMealsHistory, getGoals, upsertGoals, getProfile, upsertProfile,
   getWeightLog, addWeight, savePlan, getLatestPlan } from './lib/supabase'
 import Auth from './components/Auth'
+import { T, applyTheme, getStoredTheme } from './theme'
+import { GOAL_PRESETS, ACTIVITY_MULTIPLIERS, computeMacroPlan, computeAdaptiveSuggestion, computeStreak, computeMicronutrientTotals, MICRONUTRIENT_RDA } from './lib/calculations'
 
 // ─── FOOD DATABASE ────────────────────────────────────────────────────────────
 const FOOD_DB = {
@@ -220,66 +222,9 @@ const HIDDEN_ADDITIONS = [
   { label:'🍯 Azúcar/Miel', tag:'azúcar o miel añadida' },
 ]
 
-const GOAL_PRESETS = {
-  "Pérdida de Grasa":  { protGkg:2.2, carbGkg:3.0, fatGkg:0.8, calFixed:-300, protRange:"2.0–2.4 g/kg", carbRange:"2–4 g/kg", fatRange:"0.6–1 g/kg", dist:"Prot ~35% · Carbs ~30% · Grasas ~20%", note:"Déficit de 300 kcal. Alta proteína preserva la masa muscular." },
-  "Mantenimiento":     { protGkg:1.8, carbGkg:4.0, fatGkg:1.0, calFixed:0,    protRange:"1.6–2.0 g/kg", carbRange:"3–5 g/kg", fatRange:"0.8–1.2 g/kg", dist:"Prot ~25% · Carbs ~45% · Grasas ~25%", note:"Calorías de mantenimiento. Ideal para recomposición corporal." },
-  "Ganancia Muscular": { protGkg:1.9, carbGkg:5.5, fatGkg:1.0, calFixed:300,  protRange:"1.6–2.2 g/kg", carbRange:"4–7 g/kg", fatRange:"0.8–1.2 g/kg", dist:"Prot ~22% · Carbs ~50% · Grasas ~20%", note:"Superávit de 300 kcal. Favorece la hipertrofia muscular." },
-  "Rendimiento":       { protGkg:2.0, carbGkg:5.0, fatGkg:0.9, calFixed:300,  protRange:"1.8–2.2 g/kg", carbRange:"4–6 g/kg", fatRange:"0.8–1 g/kg", dist:"Prot ~22% · Carbs ~52% · Grasas ~18%", note:"Superávit de 300 kcal. Prioriza glucógeno para rendimiento." },
-}
-
-// ─── ADAPTIVE GOAL ADJUSTMENT ─────────────────────────────────────────────────
-// Re-estima el TDEE real del usuario a partir de su peso real vs. lo que comió
-// (mismo principio que MacroFactor/RP Diet): 1kg de grasa ≈ 7700 kcal.
-const KCAL_PER_KG = 7700
-const computeAdaptiveSuggestion = (weightLog, mealHistory, goals) => {
-  if (!goals || !weightLog || weightLog.length < 2) return null
-  const sorted = [...weightLog].sort((a,b)=> new Date(a.created_at) - new Date(b.created_at))
-  const newest = sorted[sorted.length-1]
-  const newestTime = new Date(newest.created_at).getTime()
-  const oldest = [...sorted].reverse().find(e => {
-    const days = (newestTime - new Date(e.created_at).getTime()) / 86400000
-    return days >= 5 && days <= 14
-  })
-  if (!oldest) return null
-  const days = (newestTime - new Date(oldest.created_at).getTime()) / 86400000
-  const weightChangeKg = newest.weight - oldest.weight
-
-  const byDate = {}
-  for (const m of mealHistory||[]) byDate[m.date] = (byDate[m.date]||0) + (m.cal||0)
-  const loggedDays = Object.keys(byDate)
-  if (loggedDays.length < 4) return null
-
-  const avgDailyCal = loggedDays.reduce((s,d)=>s+byDate[d],0) / loggedDays.length
-  const estimatedTDEE = avgDailyCal - (weightChangeKg * KCAL_PER_KG / days)
-  const newTargetCal = Math.round(estimatedTDEE + (goals.cal_fixed||0))
-  if (!isFinite(newTargetCal) || Math.abs(newTargetCal - goals.target_cal) < 80) return null
-
-  const newCarbs = Math.max(0, Math.round((newTargetCal - goals.prot*4 - goals.fat*9) / 4))
-  return {
-    newTargetCal, newCarbs,
-    estimatedTDEE: Math.round(estimatedTDEE),
-    currentTargetCal: goals.target_cal,
-    loggedDays: loggedDays.length,
-    days: Math.round(days),
-    weightChangeKg: Math.round(weightChangeKg*10)/10,
-    direction: newTargetCal < goals.target_cal ? 'down' : 'up',
-  }
-}
-
 // ─── THEME ────────────────────────────────────────────────────────────────────
-const T = {
-  bg:"#FAFAF8", surface:"#FFFFFF", border:"#EBEBE6", borderHi:"#D4D4CC",
-  text:"#0D0D0D", sub:"#6B6B6B", muted:"#B0B0A8",
-  prot:"#2E6B4F", protBg:"#EEF5F1",
-  carbs:"#7A5C1E", carbsBg:"#F7F1E6",
-  fat:"#7A3030",  fatBg:"#F5EDED",
-  blue:"#1D4ED8", blueBg:"#EFF6FF",
-  ok:"#2E6B4F", okBg:"#EEF5F1",
-  warn:"#7A5C1E", warnBg:"#F7F1E6",
-  err:"#9B2C2C", errBg:"#FDF0F0",
-  sh:"0 1px 3px rgba(0,0,0,0.05), 0 4px 12px rgba(0,0,0,0.04)",
-  shSm:"0 1px 2px rgba(0,0,0,0.06)",
-}
+// T vive en theme.js (compartido con Auth.jsx) para que el modo oscuro aplique
+// también en la pantalla de login.
 
 // ─── ATOMS ────────────────────────────────────────────────────────────────────
 const Card = ({ children, style={} }) => (
@@ -292,7 +237,7 @@ const Inp = ({ style={}, ...p }) => (
   <input style={{ background:T.bg, border:`1.5px solid ${T.border}`, borderRadius:10, color:T.text, padding:"11px 14px", fontSize:14, outline:"none", width:"100%", transition:"border-color 0.15s", ...style }} {...p}/>
 )
 const BtnPrimary = ({ children, style={}, ...p }) => (
-  <button style={{ background:T.text, border:"none", borderRadius:12, color:"#fff", fontWeight:700, padding:"13px 20px", cursor:"pointer", fontSize:14, width:"100%", transition:"opacity 0.15s", ...style }} {...p}>{children}</button>
+  <button style={{ background:T.text, border:"none", borderRadius:12, color:T.textInverse, fontWeight:700, padding:"13px 20px", cursor:"pointer", fontSize:14, width:"100%", transition:"opacity 0.15s", ...style }} {...p}>{children}</button>
 )
 const BtnGhost = ({ children, style={}, ...p }) => (
   <button style={{ background:T.surface, border:`1.5px solid ${T.border}`, borderRadius:12, color:T.sub, fontWeight:600, padding:"11px 16px", cursor:"pointer", fontSize:13, transition:"all 0.15s", ...style }} {...p}>{children}</button>
@@ -432,8 +377,70 @@ const BarcodeScanner = ({ onDetected, onClose }) => {
   )
 }
 
+// ─── PRECIOS / FREEMIUM ───────────────────────────────────────────────────────
+// Límites del plan gratuito. Solo UI + conteo local (localStorage) — no hay
+// cobro real todavía. Para activarlo de verdad hace falta conectar un
+// procesador de pagos (Stripe u otro) con credenciales propias del usuario.
+export const FREE_LIMITS = { aiPhoto: 5, aiPlan: 1 }
+const monthKey = () => new Date().toISOString().slice(0,7) // "YYYY-MM"
+export const getUsage = (userId, feature) => {
+  try { return Number(localStorage.getItem(`macrofire:usage:${feature}:${monthKey()}:${userId}`)) || 0 } catch { return 0 }
+}
+export const bumpUsage = (userId, feature) => {
+  try {
+    const key = `macrofire:usage:${feature}:${monthKey()}:${userId}`
+    localStorage.setItem(key, String(getUsage(userId, feature) + 1))
+  } catch {}
+}
+
+const PRICING_TIERS = [
+  { id:'free', name:'Gratis', price:'$0', period:'siempre', features:[
+      'Registro manual ilimitado', 'Calculadora de macros', 'Racha y auto-ajuste de metas', 'Escáner de código de barras',
+      `${FREE_LIMITS.aiPhoto} análisis de foto IA / mes`, `${FREE_LIMITS.aiPlan} plan nutricional IA / mes`,
+    ] },
+  { id:'pro', name:'Pro', price:'$4.99', period:'/mes', recommended:true, note:'o $39.99/año (ahorras 33%)', features:[
+      'Todo lo de Gratis', 'IA Foto ilimitada', 'Planes nutricionales IA ilimitados', 'Soporte prioritario',
+    ] },
+]
+
+const PricingScreen = ({ onClose }) => (
+  <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.6)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center', padding:20, overflowY:'auto' }}>
+    <div style={{ background:T.bg, borderRadius:20, padding:24, width:'100%', maxWidth:420, maxHeight:'90vh', overflowY:'auto', position:'relative' }}>
+      <button onClick={onClose} style={{ position:'absolute', top:16, right:16, background:T.surface, border:`1px solid ${T.border}`, borderRadius:20, width:32, height:32, cursor:'pointer', color:T.muted, fontSize:16 }}>×</button>
+      <div style={{ textAlign:'center', marginBottom:20 }}>
+        <div style={{ fontSize:22, fontFamily:"'Syne',sans-serif", fontWeight:800, color:T.text }}>Mejora tu plan</div>
+        <div style={{ fontSize:12, color:T.muted, marginTop:4 }}>Lo que ya usas gratis sigue gratis — Pro solo quita los límites de IA</div>
+      </div>
+      {PRICING_TIERS.map(tier => (
+        <div key={tier.id} style={{ background:T.surface, border:`1.5px solid ${tier.recommended?T.prot:T.border}`, borderRadius:16, padding:18, marginBottom:12, position:'relative' }}>
+          {tier.recommended && <div style={{ position:'absolute', top:-10, left:16, background:T.prot, color:T.textInverse, fontSize:10, fontWeight:700, padding:'3px 10px', borderRadius:20 }}>RECOMENDADO</div>}
+          <div style={{ display:'flex', justifyContent:'space-between', alignItems:'baseline', marginBottom:4 }}>
+            <span style={{ fontSize:16, fontWeight:800, color:T.text }}>{tier.name}</span>
+            <span><span style={{ fontSize:20, fontWeight:800, color:T.text }}>{tier.price}</span><span style={{ fontSize:12, color:T.muted }}>{tier.period}</span></span>
+          </div>
+          {tier.note && <div style={{ fontSize:11, color:T.prot, fontWeight:600, marginBottom:8 }}>{tier.note}</div>}
+          <div style={{ marginTop:10 }}>
+            {tier.features.map((f,i) => (
+              <div key={i} style={{ display:'flex', gap:8, alignItems:'flex-start', fontSize:12.5, color:T.sub, marginBottom:6 }}>
+                <span style={{ color:T.prot }}>✓</span><span>{f}</span>
+              </div>
+            ))}
+          </div>
+          {tier.id==='pro' && (
+            <BtnPrimary style={{ marginTop:12, background:T.prot }} onClick={() => alert('Esta es la vista previa de la función — para cobrar de verdad hace falta conectar Stripe (u otro procesador) con tus propias credenciales.')}>
+              Elegir Pro
+            </BtnPrimary>
+          )}
+        </div>
+      ))}
+      <div style={{ fontSize:10, color:T.muted, textAlign:'center', marginTop:8, lineHeight:1.5 }}>
+        Precios de referencia, ajustables. Ningún cobro real se procesa todavía.
+      </div>
+    </div>
+  </div>
+)
+
 // ─── ONBOARDING ───────────────────────────────────────────────────────────────
-const OB_ACT_MAP = { sedentario:1.2, ligero:1.375, moderado:1.55, activo:1.725, 'muy activo':1.9 }
 const OB_GOAL_META = { 'Pérdida de Grasa':{icon:'↓',sub:'Déficit de 300 kcal'}, 'Mantenimiento':{icon:'⟷',sub:'Calorías de mantenimiento'}, 'Ganancia Muscular':{icon:'↑',sub:'Superávit de 300 kcal'}, 'Rendimiento':{icon:'⚡',sub:'Enfocado en rendimiento'} }
 
 const Onboarding = ({ userId, onComplete, onSkip }) => {
@@ -448,10 +455,7 @@ const Onboarding = ({ userId, onComplete, onSkip }) => {
   const results = (() => {
     const w=+ob.weight, h=+ob.height, a=+ob.age
     if(!w||!h||!a) return null
-    const bmr = ob.sex==='male' ? 10*w+6.25*h-5*a+5 : 10*w+6.25*h-5*a-161
-    const tdee = Math.round(bmr*(OB_ACT_MAP[ob.activity]||1.55))
-    const p = GOAL_PRESETS[ob.goal]
-    return { target_cal:tdee+p.calFixed, prot:Math.round(w*p.protGkg), carbs:Math.round(w*p.carbGkg), fat:Math.round(w*p.fatGkg), cal_fixed:p.calFixed, tdee, bmr:Math.round(bmr), water:Math.round(w*35), dist:p.dist, note:p.note, prot_range:p.protRange, carb_range:p.carbRange, fat_range:p.fatRange }
+    return computeMacroPlan({ weight:w, height:h, age:a, sex:ob.sex, activityMultiplier:ACTIVITY_MULTIPLIERS[ob.activity], goal:ob.goal })
   })()
 
   const finish = async () => {
@@ -490,7 +494,7 @@ const Onboarding = ({ userId, onComplete, onSkip }) => {
             </div>
             <div style={{ display:'flex', gap:8 }}>
               {['male','female'].map(s=>(
-                <button key={s} onClick={()=>set({sex:s})} style={{ flex:1, padding:11, border:`1.5px solid ${ob.sex===s?T.text:T.border}`, borderRadius:10, background:ob.sex===s?T.text:T.surface, color:ob.sex===s?'#fff':T.sub, cursor:'pointer', fontSize:13, fontWeight:600, transition:'all .15s' }}>{s==='male'?'Hombre':'Mujer'}</button>
+                <button key={s} onClick={()=>set({sex:s})} style={{ flex:1, padding:11, border:`1.5px solid ${ob.sex===s?T.text:T.border}`, borderRadius:10, background:ob.sex===s?T.text:T.surface, color:ob.sex===s?T.textInverse:T.sub, cursor:'pointer', fontSize:13, fontWeight:600, transition:'all .15s' }}>{s==='male'?'Hombre':'Mujer'}</button>
               ))}
             </div>
           </div>}
@@ -509,7 +513,7 @@ const Onboarding = ({ userId, onComplete, onSkip }) => {
               {Object.entries(OB_GOAL_META).map(([g,m])=>(
                 <button key={g} onClick={()=>set({goal:g})} style={{ padding:'13px 12px', border:`1.5px solid ${ob.goal===g?T.text:T.border}`, borderRadius:12, background:ob.goal===g?T.text:T.surface, cursor:'pointer', textAlign:'left', transition:'all .15s' }}>
                   <div style={{ fontSize:16, marginBottom:4 }}>{m.icon}</div>
-                  <div style={{ fontSize:12, fontWeight:700, color:ob.goal===g?'#fff':T.text }}>{g}</div>
+                  <div style={{ fontSize:12, fontWeight:700, color:ob.goal===g?T.textInverse:T.text }}>{g}</div>
                   <div style={{ fontSize:9, color:ob.goal===g?'rgba(255,255,255,.5)':T.muted, marginTop:2 }}>{m.sub}</div>
                 </button>
               ))}
@@ -546,6 +550,13 @@ const Onboarding = ({ userId, onComplete, onSkip }) => {
 export default function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [themeMode, setThemeMode] = useState(getStoredTheme)
+
+  const toggleTheme = () => setThemeMode(m => {
+    const next = m === 'dark' ? 'light' : 'dark'
+    applyTheme(next)
+    return next
+  })
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -564,12 +575,12 @@ export default function App() {
     </div>
   )
 
-  if (!session) return <Auth/>
-  return <MacroFireApp session={session}/>
+  if (!session) return <Auth themeMode={themeMode} toggleTheme={toggleTheme}/>
+  return <MacroFireApp session={session} themeMode={themeMode} toggleTheme={toggleTheme}/>
 }
 
 // ─── MAIN TRACKER APP ─────────────────────────────────────────────────────────
-function MacroFireApp({ session }) {
+function MacroFireApp({ session, themeMode, toggleTheme }) {
   const userId = session.user.id
   const today  = new Date().toISOString().split('T')[0]
 
@@ -594,6 +605,8 @@ function MacroFireApp({ session }) {
   })
   const [showScanner, setShowScanner] = useState(false)
   const [scanState, setScanState]     = useState(null)
+  const [showPricing, setShowPricing] = useState(false)
+  const [usageTick, setUsageTick]     = useState(0) // fuerza re-render tras bumpUsage
 
   // Calculator
   const [calc, setCalc]     = useState({ weight:'', height:'', age:'', sex:'male', activity:'1.55', goal:'Mantenimiento' })
@@ -660,16 +673,8 @@ function MacroFireApp({ session }) {
     const fmt = d => d.toISOString().split('T')[0]
     const from = new Date(Date.now() - 60*86400000)
     getMealsHistory(userId, fmt(from), today).then(rows => {
-      const loggedDays = new Set((rows||[]).map(r=>r.date))
-      let current = 0
-      const cursor = new Date()
-      if (!loggedDays.has(fmt(cursor))) cursor.setDate(cursor.getDate()-1) // hoy aún no cuenta como "roto"
-      while (loggedDays.has(fmt(cursor))) { current++; cursor.setDate(cursor.getDate()-1) }
-      let best = 0, run = 0
-      for (const d = new Date(from); d <= new Date(); d.setDate(d.getDate()+1)) {
-        if (loggedDays.has(fmt(d))) { run++; best = Math.max(best, run) } else run = 0
-      }
-      setStreak({ current, best: Math.max(best, current) })
+      const loggedDays = (rows||[]).map(r=>r.date)
+      setStreak(computeStreak(loggedDays, from))
     }).catch(()=>{})
   }, [userId, today, meals.length])
 
@@ -681,6 +686,7 @@ function MacroFireApp({ session }) {
 
   const calLeft = goals ? goals.target_cal - totals.cal : null
   const calPct  = goals ? Math.min((totals.cal/goals.target_cal)*100,100) : 0
+  const micros  = computeMicronutrientTotals(meals)
 
   // ── Food ───────────────────────────────────────────────────────────────────
   const onFoodChange = v => {
@@ -760,12 +766,7 @@ function MacroFireApp({ session }) {
   const runCalc = async () => {
     const { weight, height, age, sex, activity, goal } = calc
     if(!weight||!height||!age) return
-    const w=+weight, h=+height, a=+age
-    const bmr = sex==='male' ? 10*w+6.25*h-5*a+5 : 10*w+6.25*h-5*a-161
-    const tdee = Math.round(bmr * +activity)
-    const p = GOAL_PRESETS[goal]
-    const prot=Math.round(w*p.protGkg), carbs=Math.round(w*p.carbGkg), fat=Math.round(w*p.fatGkg)
-    const res = { target_cal:tdee+p.calFixed, prot, carbs, fat, cal_fixed:p.calFixed, tdee, bmr:Math.round(bmr), water:Math.round(w*35), dist:p.dist, note:p.note, prot_range:p.protRange, carb_range:p.carbRange, fat_range:p.fatRange }
+    const res = computeMacroPlan({ weight, height, age, sex, activityMultiplier:+activity, goal })
     setCalcRes(res)
     try { await upsertGoals(userId, res); setGoals(res) } catch(e){ console.error(e) }
   }
@@ -799,6 +800,22 @@ function MacroFireApp({ session }) {
       if(d.error) throw new Error(`${d.error.type}: ${d.error.message}`)
       return d.content.map(c=>c.text||'').join('')
     }
+  }
+
+  // Verifica alimentos contra USDA FoodData Central en vez de confiar solo en lo
+  // que el modelo de IA "recuerda" — ver api/usda.js. Nunca lanza: si falla la
+  // red o no hay match, devuelve null por cada query y el caller sigue con la
+  // estimación de la IA sin cortar el flujo.
+  const lookupUsda = async (queries) => {
+    try {
+      const resp = await fetch('/api/usda', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ queries }),
+      })
+      if(!resp.ok) return queries.map(()=>null)
+      const d = await resp.json()
+      return Array.isArray(d.results) ? d.results : queries.map(()=>null)
+    } catch { return queries.map(()=>null) }
   }
 
   const robustParse = str => {
@@ -853,19 +870,50 @@ PASO 4 — Macros por alimento usando valores USDA.
 PASO 5 — Suma y verifica: cal=prot×4+carbs×4+fat×9.
 PASO 6 — Autocrítica: ¿pesos plausibles? ¿falta aceite? ¿kcal 300-900 kcal?
 
+Para cada alimento en "items", agrega "usda_query": el nombre del alimento en inglés tal como aparecería en la base de datos USDA FoodData Central (ingrediente básico + método de cocción, ej. "chicken breast grilled", "white rice cooked", "black beans cooked" — nunca el nombre del platillo completo).
+
 Escribe el JSON entre estos markers:
 ===JSON_INICIO===
-{"description":"nombre","portionEstimate":"gramos","calories":0,"protein":0.0,"carbs":0.0,"fat":0.0,"fiber":0.0,"confidence":"alta|media|baja","items":[{"name":"","grams":0,"cal":0,"prot":0.0,"carbs":0.0,"fat":0.0}],"notes":""}
+{"description":"nombre","portionEstimate":"gramos","calories":0,"protein":0.0,"carbs":0.0,"fat":0.0,"fiber":0.0,"confidence":"alta|media|baja","items":[{"name":"","usda_query":"","grams":0,"cal":0,"prot":0.0,"carbs":0.0,"fat":0.0}],"notes":""}
 ===JSON_FIN===`
-      const full = await callClaude([{role:'user',content:[{type:'image',source:{type:'base64',media_type:mt,data:b64}},{type:'text',text:prompt}]}], 3000)
-      setAiProg(3)
-      const m = full.match(/===JSON_INICIO===\s*([\s\S]*?)\s*===JSON_FIN===/)
-      const parsed = robustParse(m?m[1]:full)
+      let parsed = null
+      for (let attempt=0; attempt<2 && !parsed; attempt++) {
+        const full = await callClaude([{role:'user',content:[{type:'image',source:{type:'base64',media_type:mt,data:b64}},{type:'text',text:prompt}]}], 3000)
+        const m = full.match(/===JSON_INICIO===\s*([\s\S]*?)\s*===JSON_FIN===/)
+        parsed = robustParse(m?m[1]:full)
+      }
       if(!parsed) throw new Error('No se pudieron extraer datos. Intenta de nuevo.')
+      setAiProg(3)
       const n=(v,fb=0)=>{const x=parseFloat(v);return isNaN(x)?fb:Math.round(x*10)/10}
-      const prot=n(parsed.protein,20),carbs=n(parsed.carbs,30),fat=n(parsed.fat,10)
-      const calFM=Math.round(prot*4+carbs*4+fat*9), calR=Math.round(n(parsed.calories,calFM))
-      setAiRes({ description:String(parsed.description||'Plato'), portionEstimate:String(Math.round(parseFloat(parsed.portionEstimate)||200)), calories:Math.abs(calFM-calR)/Math.max(calR,1)<0.10?Math.round((calFM+calR)/2):calFM, protein:prot, carbs, fat, fiber:n(parsed.fiber,0), confidence:['alta','media','baja'].includes(parsed.confidence)?parsed.confidence:'media', items:Array.isArray(parsed.items)?parsed.items:[], notes:String(parsed.notes||'') })
+      let prot=n(parsed.protein,20),carbs=n(parsed.carbs,30),fat=n(parsed.fat,10),fiber=n(parsed.fiber,0)
+      let calFM=Math.round(prot*4+carbs*4+fat*9), calR=Math.round(n(parsed.calories,calFM))
+      let calories=Math.abs(calFM-calR)/Math.max(calR,1)<0.10?Math.round((calFM+calR)/2):calFM
+
+      let items = Array.isArray(parsed.items)?parsed.items:[]
+      let usdaVerified = 0
+      if (items.length) {
+        const matches = await lookupUsda(items.map(it=>it.usda_query||it.name||''))
+        items = items.map((it,i)=>{
+          const match = matches[i]
+          const grams = parseFloat(it.grams)||0
+          if(!match) return { name:String(it.name||''), grams, cal:n(it.cal), prot:n(it.prot), carbs:n(it.carbs), fat:n(it.fat), source:'ia' }
+          usdaVerified++
+          const scale = grams/100
+          return {
+            name:String(it.name||''), grams, source:'usda', usdaMatch:match.matchedName,
+            cal:Math.round(match.per100g.cal*scale),
+            prot:n(match.per100g.prot*scale), carbs:n(match.per100g.carbs*scale),
+            fat:n(match.per100g.fat*scale), fiber:n((match.per100g.fiber||0)*scale),
+          }
+        })
+        if (usdaVerified>0) {
+          const totals = items.reduce((a,it)=>({cal:a.cal+(it.cal||0),prot:a.prot+(it.prot||0),carbs:a.carbs+(it.carbs||0),fat:a.fat+(it.fat||0),fiber:a.fiber+(it.fiber||0)}),{cal:0,prot:0,carbs:0,fat:0,fiber:0})
+          calories=Math.round(totals.cal); prot=n(totals.prot); carbs=n(totals.carbs); fat=n(totals.fat); fiber=n(totals.fiber)
+        }
+      }
+
+      setAiRes({ description:String(parsed.description||'Plato'), portionEstimate:String(Math.round(parseFloat(parsed.portionEstimate)||200)), calories, protein:prot, carbs, fat, fiber, confidence:['alta','media','baja'].includes(parsed.confidence)?parsed.confidence:'media', items, usdaVerified, notes:String(parsed.notes||'') })
+      bumpUsage(userId,'aiPhoto'); setUsageTick(t=>t+1)
     } catch(e){ setAiErr(e.message) }
     setAiLoad(false); setAiProg(0)
   }
@@ -876,11 +924,39 @@ Escribe el JSON entre estos markers:
     setManualLoad(true); setManualResult(null)
     try {
       const list = filled.map(i=>`- ${i.name.trim()}: ${i.grams}g`).join('\n')
-      const raw = await callClaude([{role:'user',content:`Calcula macros exactos para estos alimentos usando valores USDA. SOLO JSON entre ===J=== markers:\n${list}\n\n===J===\n{"items":[{"name":"","grams":0,"cal":0,"prot":0.0,"carbs":0.0,"fat":0.0,"fiber":0.0}],"total_cal":0,"total_prot":0.0,"total_carbs":0.0,"total_fat":0.0,"total_fiber":0.0}\n===J===`}], 1000)
+      const raw = await callClaude([{role:'user',content:`Calcula macros exactos para estos alimentos usando valores USDA. Para cada uno agrega "usda_query": su nombre en inglés tal como aparecería en USDA FoodData Central (ingrediente + método de cocción, ej. "chicken breast grilled" — nunca el nombre del platillo completo). SOLO JSON entre ===J=== markers:\n${list}\n\n===J===\n{"items":[{"name":"","usda_query":"","grams":0,"cal":0,"prot":0.0,"carbs":0.0,"fat":0.0,"fiber":0.0}],"total_cal":0,"total_prot":0.0,"total_carbs":0.0,"total_fat":0.0,"total_fiber":0.0}\n===J===`}], 1000)
       const m=raw.match(/===J===\s*([\s\S]*?)\s*===J===/)
       const parsed=robustParse(m?m[1]:raw)
       if(!parsed) throw new Error('Error calculando macros')
-      setManualResult(parsed)
+
+      let items = Array.isArray(parsed.items)?parsed.items:[]
+      let usdaVerified = 0
+      if (items.length === filled.length) {
+        const matches = await lookupUsda(items.map(it=>it.usda_query||it.name||''))
+        items = items.map((it,i)=>{
+          const match = matches[i]
+          const grams = parseFloat(filled[i].grams)||0
+          if(!match) return { name:String(it.name||filled[i].name), grams, cal:it.cal, prot:it.prot, carbs:it.carbs, fat:it.fat, fiber:it.fiber, source:'ia' }
+          usdaVerified++
+          const scale = grams/100
+          const r = v => Math.round(v*scale*10)/10
+          return { name:String(it.name||filled[i].name), grams, source:'usda', usdaMatch:match.matchedName, cal:Math.round(match.per100g.cal*scale), prot:r(match.per100g.prot), carbs:r(match.per100g.carbs), fat:r(match.per100g.fat), fiber:r(match.per100g.fiber||0) }
+        })
+      }
+
+      const totals = (items.length && usdaVerified>0)
+        ? items.reduce((a,it)=>({cal:a.cal+(it.cal||0),prot:a.prot+(it.prot||0),carbs:a.carbs+(it.carbs||0),fat:a.fat+(it.fat||0),fiber:a.fiber+(it.fiber||0)}),{cal:0,prot:0,carbs:0,fat:0,fiber:0})
+        : null
+
+      setManualResult({
+        items: items.length?items:parsed.items,
+        total_cal: totals?Math.round(totals.cal):parsed.total_cal,
+        total_prot: totals?Math.round(totals.prot*10)/10:parsed.total_prot,
+        total_carbs: totals?Math.round(totals.carbs*10)/10:parsed.total_carbs,
+        total_fat: totals?Math.round(totals.fat*10)/10:parsed.total_fat,
+        total_fiber: totals?Math.round(totals.fiber*10)/10:parsed.total_fiber,
+        usdaVerified,
+      })
     } catch(e){ setManualResult({error:e.message}) }
     setManualLoad(false)
   }
@@ -902,12 +978,8 @@ Escribe el JSON entre estos markers:
     try {
       const w=+context.weight,h=+context.height,a=+context.age
       const isMale=context.sex==='male'
-      const bmr=isMale?10*w+6.25*h-5*a+5:10*w+6.25*h-5*a-161
-      const actMap={sedentario:1.2,ligero:1.375,moderado:1.55,activo:1.725,'muy activo':1.9}
-      const tdee=Math.round(bmr*(actMap[context.activity]||1.55))
-      const preset=GOAL_PRESETS[context.goal]||GOAL_PRESETS['Mantenimiento']
-      const targetKcal=tdee+preset.calFixed
-      const protG=Math.round(w*preset.protGkg),carbsG=Math.round(w*preset.carbGkg),fatG=Math.round(w*preset.fatGkg)
+      const macroPlan=computeMacroPlan({ weight:w, height:h, age:a, sex:context.sex, activityMultiplier:ACTIVITY_MULTIPLIERS[context.activity], goal:context.goal })
+      const { tdee, target_cal:targetKcal, prot:protG, carbs:carbsG, fat:fatG } = macroPlan
       const nMeals=parseInt(context.meals)||4
       const imc=(w/(h/100)**2).toFixed(1)
       const perc=`PERFIL: ${context.name||'Cliente'}, ${isMale?'H':'M'}, ${a}a, ${w}kg, ${h}cm, IMC ${imc}\nOBJETIVO: ${context.goal} | Actividad: ${context.activity} | ${nMeals} comidas\nRESTRICCIONES: ${context.restrictions||'Ninguna'} | SALUD: ${context.conditions||'Ninguna'}\nMACROS: ${targetKcal}kcal | P${protG}g | C${carbsG}g | G${fatG}g`
@@ -948,6 +1020,7 @@ Escribe el JSON entre estos markers:
       const plan_semanal = [...(p1.dias||[]), ...(p2.dias_resto||[])]
       const combined={...p1, plan_semanal, lista_mercado:p2.lista_mercado, hidratacion:p2.hidratacion, suplementos:p2.suplementos, consejos:p2.consejos, _context:{...context,targetKcal,protG,carbsG,fatG,tdee}}
       setPlan(combined)
+      bumpUsage(userId,'aiPlan'); setUsageTick(t=>t+1)
       try { await savePlan(userId, combined, context) } catch(e){ console.error('Save plan error:',e) }
     } catch(e){ setPlanErr(e.message) }
     setPlanLoad(false)
@@ -1050,6 +1123,7 @@ Escribe el JSON entre estos markers:
   return (
     <div style={{minHeight:'100vh',background:T.bg,color:T.text,fontFamily:"'DM Sans',sans-serif"}}>
       {showScanner && <BarcodeScanner onDetected={handleBarcodeDetected} onClose={()=>setShowScanner(false)}/>}
+      {showPricing && <PricingScreen onClose={()=>setShowPricing(false)}/>}
       {/* HEADER */}
       <header style={{background:T.surface,borderBottom:`1px solid ${T.border}`,position:'sticky',top:0,zIndex:50}}>
         <div style={{maxWidth:540,margin:'0 auto',padding:'0 16px'}}>
@@ -1070,6 +1144,12 @@ Escribe el JSON entre estos markers:
                 <div style={{fontSize:11,color:T.prot,fontWeight:700}}>{goals.target_cal} kcal</div>
                 <div style={{fontSize:8,color:T.prot,opacity:.6}}>{goals.cal_fixed<0?'–300 déficit':goals.cal_fixed>0?'+300 superávit':'Mantenimiento'}</div>
               </div>}
+              <button onClick={()=>setShowPricing(true)} title="Mejorar a Pro" style={{background:'#FFF4E8',border:'1px solid #F5A62344',borderRadius:8,color:'#B35C1E',cursor:'pointer',fontSize:11,fontWeight:700,padding:'5px 9px'}}>
+                ⭐ Pro
+              </button>
+              <button onClick={toggleTheme} title="Cambiar tema" style={{background:'none',border:`1px solid ${T.border}`,borderRadius:8,color:T.muted,cursor:'pointer',fontSize:13,padding:'5px 8px'}}>
+                {themeMode==='dark'?'☀️':'🌙'}
+              </button>
               <button onClick={()=>signOut()} style={{background:'none',border:`1px solid ${T.border}`,borderRadius:8,color:T.muted,cursor:'pointer',fontSize:11,padding:'5px 10px',fontFamily:'inherit',fontWeight:600}}>
                 Salir
               </button>
@@ -1124,6 +1204,31 @@ Escribe el JSON entre estos markers:
                 <MacroRow label="Grasas" value={totals.fat} max={goals.fat} color={T.fat}/>
               </div>}
             </Card>
+
+            {micros.coveredCount>0&&(
+              <Card style={{marginBottom:12}}>
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',marginBottom:10}}>
+                  <SLabel>Micronutrientes de hoy</SLabel>
+                  <span style={{fontSize:9,color:T.muted}}>{micros.coveredCount}/{micros.totalCount} alimentos con datos</span>
+                </div>
+                <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginBottom:8}}>
+                  {[{l:'Hierro',k:'iron',u:'mg',c:T.fat,bg:T.fatBg},{l:'Calcio',k:'calcium',u:'mg',c:T.blue,bg:T.blueBg},{l:'Vitamina C',k:'vitaminC',u:'mg',c:T.carbs,bg:T.carbsBg},{l:'Potasio',k:'potassium',u:'mg',c:T.prot,bg:T.protBg}].map(n=>{
+                    const rda = MICRONUTRIENT_RDA[n.k]
+                    const pct = Math.min(Math.round((micros[n.k]/rda)*100),999)
+                    return (
+                      <div key={n.k} style={{background:n.bg,borderRadius:10,padding:'8px 10px'}}>
+                        <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline'}}>
+                          <span style={{fontSize:10,fontWeight:700,color:n.c}}>{n.l}</span>
+                          <span style={{fontSize:9,color:n.c,opacity:.7}}>{pct}%</span>
+                        </div>
+                        <div style={{fontSize:15,fontWeight:800,color:n.c,fontFamily:"'Syne',sans-serif"}}>{micros[n.k]}{n.u}</div>
+                      </div>
+                    )
+                  })}
+                </div>
+                <div style={{fontSize:9,color:T.muted,lineHeight:1.5}}>Referencia general para un adulto — no reemplaza una recomendación personalizada. Cobertura parcial: solo los alimentos de la base de datos manual tienen estos datos; lo agregado por IA Foto o escáner aún no suma aquí.</div>
+              </Card>
+            )}
 
             <Card style={{marginBottom:12}}>
               <SLabel>Agregar alimento</SLabel>
@@ -1283,7 +1388,7 @@ Escribe el JSON entre estos markers:
                 <div style={{fontSize:11,fontWeight:600,color:T.sub,marginBottom:7}}>Sexo biológico</div>
                 <div style={{display:'flex',gap:8}}>
                   {['male','female'].map(s=>(
-                    <button key={s} onClick={()=>setCalc(p=>({...p,sex:s}))} style={{flex:1,padding:'11px',border:`1.5px solid ${calc.sex===s?T.text:T.border}`,borderRadius:10,background:calc.sex===s?T.text:T.surface,color:calc.sex===s?'#fff':T.sub,cursor:'pointer',fontSize:13,fontWeight:600,transition:'all .15s'}}>{s==='male'?'Hombre':'Mujer'}</button>
+                    <button key={s} onClick={()=>setCalc(p=>({...p,sex:s}))} style={{flex:1,padding:'11px',border:`1.5px solid ${calc.sex===s?T.text:T.border}`,borderRadius:10,background:calc.sex===s?T.text:T.surface,color:calc.sex===s?T.textInverse:T.sub,cursor:'pointer',fontSize:13,fontWeight:600,transition:'all .15s'}}>{s==='male'?'Hombre':'Mujer'}</button>
                   ))}
                 </div>
               </div>
@@ -1295,7 +1400,7 @@ Escribe el JSON entre estos markers:
                 {Object.entries(GOAL_META).map(([g,m])=>(
                   <button key={g} onClick={()=>setCalc(p=>({...p,goal:g}))} style={{padding:'14px 12px',border:`1.5px solid ${calc.goal===g?T.text:T.border}`,borderRadius:12,background:calc.goal===g?T.text:T.surface,cursor:'pointer',textAlign:'left',transition:'all .15s'}}>
                     <div style={{fontSize:18,marginBottom:5}}>{m.icon}</div>
-                    <div style={{fontSize:12,fontWeight:700,color:calc.goal===g?'#fff':T.text}}>{g}</div>
+                    <div style={{fontSize:12,fontWeight:700,color:calc.goal===g?T.textInverse:T.text}}>{g}</div>
                     <div style={{fontSize:10,color:calc.goal===g?'rgba(255,255,255,.5)':T.muted,marginTop:2}}>{m.sub}</div>
                   </button>
                 ))}
@@ -1346,6 +1451,12 @@ Escribe el JSON entre estos markers:
               <div style={{fontSize:26,fontFamily:"'Syne',sans-serif",fontWeight:800,letterSpacing:'-0.5px'}}>IA Foto</div>
               <div style={{fontSize:13,color:T.muted,marginTop:4}}>Análisis visual o ingreso manual de pesos</div>
             </div>
+            {(() => { const used = getUsage(userId,'aiPhoto'); const atLimit = used>=FREE_LIMITS.aiPhoto; return (
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',background:atLimit?'#FDF0F0':T.bg,border:atLimit?`1px solid ${T.err}33`:'none',borderRadius:10,padding:'8px 12px',marginBottom:14}}>
+                <span style={{fontSize:11,color:atLimit?T.err:T.muted,fontWeight:600}}>{atLimit?'Llegaste al límite gratis de análisis este mes':`${used}/${FREE_LIMITS.aiPhoto} análisis de foto gratis este mes`}</span>
+                {atLimit&&<button onClick={()=>setShowPricing(true)} style={{background:'none',border:'none',color:T.err,fontWeight:700,fontSize:11,cursor:'pointer',textDecoration:'underline'}}>Mejorar a Pro</button>}
+              </div>
+            )})()}
             <div style={{display:'flex',gap:8,marginBottom:14,background:T.bg,borderRadius:12,padding:4}}>
               {[{id:'ai',label:'📸 Análisis por foto',sub:'~70-80% precisión'},{id:'manual',label:'⚖️ Ingreso manual',sub:'~98% precisión'}].map(m=>(
                 <button key={m.id} onClick={()=>setPhotoMode(m.id)} style={{flex:1,padding:'10px 8px',border:'none',borderRadius:9,background:photoMode===m.id?T.surface:T.bg,cursor:'pointer',textAlign:'center',boxShadow:photoMode===m.id?T.shSm:'none',transition:'all .2s'}}>
@@ -1406,6 +1517,7 @@ Escribe el JSON entre estos markers:
                           <span style={{display:'inline-flex',alignItems:'center',background:aiRes.confidence==='alta'?T.okBg:aiRes.confidence==='media'?T.warnBg:T.errBg,color:aiRes.confidence==='alta'?T.ok:aiRes.confidence==='media'?T.warn:T.err,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4}}>{aiRes.confidence==='alta'?'✓ Alta':'~ Media'}</span>
                           <span style={{display:'inline-flex',alignItems:'center',background:'#F0F0EC',color:T.sub,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4}}>~{aiRes.portionEstimate}g</span>
                           {tags.length>0&&<span style={{display:'inline-flex',alignItems:'center',background:T.protBg,color:T.prot,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4}}>🎯 {tags.length} confirmados</span>}
+                          {aiRes.usdaVerified>0&&<span style={{display:'inline-flex',alignItems:'center',background:T.blueBg,color:T.blue,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4}}>✓ {aiRes.usdaVerified}/{aiRes.items.length} verificado USDA</span>}
                         </div>
                       </div>
                       <div style={{textAlign:'right'}}>
@@ -1421,7 +1533,7 @@ Escribe el JSON entre estos markers:
                         </div>
                       ))}
                     </div>
-                    {aiRes.items?.length>0&&<div style={{marginBottom:10}}>{aiRes.items.map((it,i)=><div key={i} style={{display:'flex',justifyContent:'space-between',padding:'5px 0',borderBottom:i<aiRes.items.length-1?`1px dashed ${T.border}`:'none'}}><span style={{fontSize:12,color:T.sub}}>{it.name} <span style={{color:T.muted}}>{it.grams?Math.round(it.grams)+'g':''}</span></span><div style={{display:'flex',gap:6,fontSize:11,fontWeight:700}}><span style={{color:T.prot}}>{it.prot}p</span><span style={{color:T.carbs}}>{it.carbs}c</span><span style={{color:T.fat}}>{it.fat}g</span></div></div>)}</div>}
+                    {aiRes.items?.length>0&&<div style={{marginBottom:10}}>{aiRes.items.map((it,i)=><div key={i} style={{display:'flex',justifyContent:'space-between',padding:'5px 0',borderBottom:i<aiRes.items.length-1?`1px dashed ${T.border}`:'none'}}><span style={{fontSize:12,color:T.sub}}>{it.name} <span style={{color:T.muted}}>{it.grams?Math.round(it.grams)+'g':''}</span>{it.source==='usda'&&<span title={it.usdaMatch} style={{color:T.blue,fontSize:9,fontWeight:700,marginLeft:5}}>USDA</span>}</span><div style={{display:'flex',gap:6,fontSize:11,fontWeight:700}}><span style={{color:T.prot}}>{it.prot}p</span><span style={{color:T.carbs}}>{it.carbs}c</span><span style={{color:T.fat}}>{it.fat}g</span></div></div>)}</div>}
                     {aiRes.notes&&<div style={{fontSize:11,color:T.muted,paddingTop:10,borderTop:`1px solid ${T.border}`,lineHeight:1.7}}>{aiRes.notes}</div>}
                   </Card>
                   <div style={{display:'flex',gap:8}}>
@@ -1449,7 +1561,10 @@ Escribe el JSON entre estos markers:
                 <BtnPrimary onClick={calcManual} disabled={manualLoad} style={{marginBottom:12,opacity:manualLoad?.6:1}}>{manualLoad?'Calculando…':'Calcular macros exactos'}</BtnPrimary>
                 {manualResult&&!manualResult.error&&<div className="fade-up">
                   <Card style={{marginBottom:12}}>
-                    <SLabel>Resultado exacto · USDA</SLabel>
+                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                      <SLabel>Resultado exacto · USDA</SLabel>
+                      {manualResult.usdaVerified>0&&<span style={{display:'inline-flex',alignItems:'center',background:T.blueBg,color:T.blue,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4,marginBottom:10}}>✓ {manualResult.usdaVerified}/{(manualResult.items||[]).length} verificado USDA</span>}
+                    </div>
                     <div style={{display:'flex',gap:8,marginBottom:12}}>
                       {[{l:'kcal',v:manualResult.total_cal,c:T.text,bg:T.bg},{l:'Prot',v:manualResult.total_prot,c:T.prot,bg:T.protBg},{l:'Carbs',v:manualResult.total_carbs,c:T.carbs,bg:T.carbsBg},{l:'Grasa',v:manualResult.total_fat,c:T.fat,bg:T.fatBg}].map(m=>(
                         <div key={m.l} style={{flex:1,background:m.bg,borderRadius:10,padding:'10px 6px',textAlign:'center'}}>
@@ -1458,7 +1573,7 @@ Escribe el JSON entre estos markers:
                         </div>
                       ))}
                     </div>
-                    {(manualResult.items||[]).map((it,i)=><div key={i} style={{display:'flex',justifyContent:'space-between',padding:'5px 0',borderBottom:i<manualResult.items.length-1?`1px dashed ${T.border}`:'none'}}><span style={{fontSize:12,color:T.sub}}>{it.name} <span style={{color:T.muted}}>{it.grams}g</span></span><div style={{display:'flex',gap:6,fontSize:11,fontWeight:700}}><span style={{color:T.text}}>{it.cal}k</span><span style={{color:T.prot}}>{it.prot}p</span><span style={{color:T.carbs}}>{it.carbs}c</span><span style={{color:T.fat}}>{it.fat}g</span></div></div>)}
+                    {(manualResult.items||[]).map((it,i)=><div key={i} style={{display:'flex',justifyContent:'space-between',padding:'5px 0',borderBottom:i<manualResult.items.length-1?`1px dashed ${T.border}`:'none'}}><span style={{fontSize:12,color:T.sub}}>{it.name} <span style={{color:T.muted}}>{it.grams}g</span>{it.source==='usda'&&<span title={it.usdaMatch} style={{color:T.blue,fontSize:9,fontWeight:700,marginLeft:5}}>USDA</span>}</span><div style={{display:'flex',gap:6,fontSize:11,fontWeight:700}}><span style={{color:T.text}}>{it.cal}k</span><span style={{color:T.prot}}>{it.prot}p</span><span style={{color:T.carbs}}>{it.carbs}c</span><span style={{color:T.fat}}>{it.fat}g</span></div></div>)}
                   </Card>
                   <div style={{display:'flex',gap:8}}>
                     <BtnPrimary onClick={()=>addAiMeal({description:manualItems.filter(i=>i.name).map(i=>i.name).join(', '),portionEstimate:String(manualItems.reduce((s,i)=>s+(parseFloat(i.grams)||0),0)),calories:manualResult.total_cal,protein:manualResult.total_prot,carbs:manualResult.total_carbs,fat:manualResult.total_fat,fiber:manualResult.total_fiber||0})} style={{flex:1}}>+ Agregar al registro</BtnPrimary>
@@ -1478,6 +1593,12 @@ Escribe el JSON entre estos markers:
               <div style={{fontSize:26,fontFamily:"'Syne',sans-serif",fontWeight:800,letterSpacing:'-0.5px'}}>Mi Plan</div>
               <div style={{fontSize:13,color:T.muted,marginTop:4}}>Plan semanal personalizado con base científica</div>
             </div>
+            {(() => { const used = getUsage(userId,'aiPlan'); const atLimit = used>=FREE_LIMITS.aiPlan; return (
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',background:atLimit?'#FDF0F0':T.bg,border:atLimit?`1px solid ${T.err}33`:'none',borderRadius:10,padding:'8px 12px',marginBottom:14}}>
+                <span style={{fontSize:11,color:atLimit?T.err:T.muted,fontWeight:600}}>{atLimit?'Llegaste al límite gratis de planes este mes':`${used}/${FREE_LIMITS.aiPlan} plan IA gratis este mes`}</span>
+                {atLimit&&<button onClick={()=>setShowPricing(true)} style={{background:'none',border:'none',color:T.err,fontWeight:700,fontSize:11,cursor:'pointer',textDecoration:'underline'}}>Mejorar a Pro</button>}
+              </div>
+            )})()}
             {!plan&&(<>
               <Card style={{marginBottom:12}}>
                 <SLabel>Datos personales</SLabel>
@@ -1487,14 +1608,14 @@ Escribe el JSON entre estos markers:
                     <div key={f.k}><div style={{fontSize:11,fontWeight:600,color:T.sub,marginBottom:5}}>{f.l}</div><Inp type="number" value={context[f.k]} onChange={e=>setContext(p=>({...p,[f.k]:e.target.value}))} placeholder={f.p}/></div>
                   ))}
                 </div>
-                <div><div style={{fontSize:11,fontWeight:600,color:T.sub,marginBottom:7}}>Sexo biológico</div><div style={{display:'flex',gap:8}}>{['male','female'].map(s=><button key={s} onClick={()=>setContext(p=>({...p,sex:s}))} style={{flex:1,padding:'10px',border:`1.5px solid ${context.sex===s?T.text:T.border}`,borderRadius:10,background:context.sex===s?T.text:T.surface,color:context.sex===s?'#fff':T.sub,cursor:'pointer',fontSize:13,fontWeight:600,transition:'all .15s'}}>{s==='male'?'Hombre':'Mujer'}</button>)}</div></div>
+                <div><div style={{fontSize:11,fontWeight:600,color:T.sub,marginBottom:7}}>Sexo biológico</div><div style={{display:'flex',gap:8}}>{['male','female'].map(s=><button key={s} onClick={()=>setContext(p=>({...p,sex:s}))} style={{flex:1,padding:'10px',border:`1.5px solid ${context.sex===s?T.text:T.border}`,borderRadius:10,background:context.sex===s?T.text:T.surface,color:context.sex===s?T.textInverse:T.sub,cursor:'pointer',fontSize:13,fontWeight:600,transition:'all .15s'}}>{s==='male'?'Hombre':'Mujer'}</button>)}</div></div>
               </Card>
               <Card style={{marginBottom:12}}>
                 <SLabel>Objetivo y actividad</SLabel>
                 <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginBottom:12}}>
                   {Object.keys(GOAL_PRESETS).map(g=>(
                     <button key={g} onClick={()=>setContext(p=>({...p,goal:g}))} style={{padding:'13px 12px',border:`1.5px solid ${context.goal===g?T.text:T.border}`,borderRadius:12,background:context.goal===g?T.text:T.surface,cursor:'pointer',textAlign:'left',transition:'all .15s'}}>
-                      <div style={{fontSize:12,fontWeight:700,color:context.goal===g?'#fff':T.text}}>{g}</div>
+                      <div style={{fontSize:12,fontWeight:700,color:context.goal===g?T.textInverse:T.text}}>{g}</div>
                       <div style={{fontSize:9,color:context.goal===g?'rgba(255,255,255,.5)':T.muted,marginTop:2}}>{GOAL_PRESETS[g].note.slice(0,44)}…</div>
                     </button>
                   ))}
@@ -1517,7 +1638,7 @@ Escribe el JSON entre estos markers:
               </Card>}
             </>)}
             {plan&&!planLoad&&<div className="fade-up">
-              <div style={{background:T.text,borderRadius:16,padding:'20px',marginBottom:12,color:'#fff'}}>
+              <div style={{background:'#0D0D0D',borderRadius:16,padding:'20px',marginBottom:12,color:'#fff'}}>
                 <div style={{fontSize:10,opacity:.5,textTransform:'uppercase',letterSpacing:'0.12em',marginBottom:7}}>Plan generado para</div>
                 <div style={{fontSize:19,fontWeight:800,fontFamily:"'Syne',sans-serif",letterSpacing:'-0.3px',marginBottom:14}}>{context.name||'Tu plan'} — {context.goal}</div>
                 <div style={{display:'flex',gap:8}}>

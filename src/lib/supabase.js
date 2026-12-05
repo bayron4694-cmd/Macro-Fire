@@ -12,6 +12,9 @@ export const signUp = (email, password) =>
 export const signIn = (email, password) =>
   supabase.auth.signInWithPassword({ email, password })
 
+export const signInWithOAuth = (provider) =>
+  supabase.auth.signInWithOAuth({ provider, options: { redirectTo: window.location.origin } })
+
 export const signOut = () => supabase.auth.signOut()
 
 export const getUser = () => supabase.auth.getUser()

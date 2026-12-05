@@ -1,0 +1,17 @@
+{
+  "name": "MACRO FIRE",
+  "short_name": "Macro Fire",
+  "description": "Tu asistente de nutrición inteligente — registro de comidas, calculadora de macros, análisis por foto con IA y plan nutricional personalizado.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAFAF8",
+  "theme_color": "#0D0D0D",
+  "orientation": "portrait",
+  "lang": "es",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
