@@ -802,6 +802,22 @@ function MacroFireApp({ session, themeMode, toggleTheme }) {
     }
   }
 
+  // Verifica alimentos contra USDA FoodData Central en vez de confiar solo en lo
+  // que el modelo de IA "recuerda" — ver api/usda.js. Nunca lanza: si falla la
+  // red o no hay match, devuelve null por cada query y el caller sigue con la
+  // estimación de la IA sin cortar el flujo.
+  const lookupUsda = async (queries) => {
+    try {
+      const resp = await fetch('/api/usda', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ queries }),
+      })
+      if(!resp.ok) return queries.map(()=>null)
+      const d = await resp.json()
+      return Array.isArray(d.results) ? d.results : queries.map(()=>null)
+    } catch { return queries.map(()=>null) }
+  }
+
   const robustParse = str => {
     const s = str.replace(/```json\s*/gi,'').replace(/```\s*/g,'').trim()
     try{return JSON.parse(s)}catch{}
@@ -854,19 +870,49 @@ PASO 4 — Macros por alimento usando valores USDA.
 PASO 5 — Suma y verifica: cal=prot×4+carbs×4+fat×9.
 PASO 6 — Autocrítica: ¿pesos plausibles? ¿falta aceite? ¿kcal 300-900 kcal?
 
+Para cada alimento en "items", agrega "usda_query": el nombre del alimento en inglés tal como aparecería en la base de datos USDA FoodData Central (ingrediente básico + método de cocción, ej. "chicken breast grilled", "white rice cooked", "black beans cooked" — nunca el nombre del platillo completo).
+
 Escribe el JSON entre estos markers:
 ===JSON_INICIO===
-{"description":"nombre","portionEstimate":"gramos","calories":0,"protein":0.0,"carbs":0.0,"fat":0.0,"fiber":0.0,"confidence":"alta|media|baja","items":[{"name":"","grams":0,"cal":0,"prot":0.0,"carbs":0.0,"fat":0.0}],"notes":""}
+{"description":"nombre","portionEstimate":"gramos","calories":0,"protein":0.0,"carbs":0.0,"fat":0.0,"fiber":0.0,"confidence":"alta|media|baja","items":[{"name":"","usda_query":"","grams":0,"cal":0,"prot":0.0,"carbs":0.0,"fat":0.0}],"notes":""}
 ===JSON_FIN===`
-      const full = await callClaude([{role:'user',content:[{type:'image',source:{type:'base64',media_type:mt,data:b64}},{type:'text',text:prompt}]}], 3000)
-      setAiProg(3)
-      const m = full.match(/===JSON_INICIO===\s*([\s\S]*?)\s*===JSON_FIN===/)
-      const parsed = robustParse(m?m[1]:full)
+      let parsed = null
+      for (let attempt=0; attempt<2 && !parsed; attempt++) {
+        const full = await callClaude([{role:'user',content:[{type:'image',source:{type:'base64',media_type:mt,data:b64}},{type:'text',text:prompt}]}], 3000)
+        const m = full.match(/===JSON_INICIO===\s*([\s\S]*?)\s*===JSON_FIN===/)
+        parsed = robustParse(m?m[1]:full)
+      }
       if(!parsed) throw new Error('No se pudieron extraer datos. Intenta de nuevo.')
+      setAiProg(3)
       const n=(v,fb=0)=>{const x=parseFloat(v);return isNaN(x)?fb:Math.round(x*10)/10}
-      const prot=n(parsed.protein,20),carbs=n(parsed.carbs,30),fat=n(parsed.fat,10)
-      const calFM=Math.round(prot*4+carbs*4+fat*9), calR=Math.round(n(parsed.calories,calFM))
-      setAiRes({ description:String(parsed.description||'Plato'), portionEstimate:String(Math.round(parseFloat(parsed.portionEstimate)||200)), calories:Math.abs(calFM-calR)/Math.max(calR,1)<0.10?Math.round((calFM+calR)/2):calFM, protein:prot, carbs, fat, fiber:n(parsed.fiber,0), confidence:['alta','media','baja'].includes(parsed.confidence)?parsed.confidence:'media', items:Array.isArray(parsed.items)?parsed.items:[], notes:String(parsed.notes||'') })
+      let prot=n(parsed.protein,20),carbs=n(parsed.carbs,30),fat=n(parsed.fat,10),fiber=n(parsed.fiber,0)
+      let calFM=Math.round(prot*4+carbs*4+fat*9), calR=Math.round(n(parsed.calories,calFM))
+      let calories=Math.abs(calFM-calR)/Math.max(calR,1)<0.10?Math.round((calFM+calR)/2):calFM
+
+      let items = Array.isArray(parsed.items)?parsed.items:[]
+      let usdaVerified = 0
+      if (items.length) {
+        const matches = await lookupUsda(items.map(it=>it.usda_query||it.name||''))
+        items = items.map((it,i)=>{
+          const match = matches[i]
+          const grams = parseFloat(it.grams)||0
+          if(!match) return { name:String(it.name||''), grams, cal:n(it.cal), prot:n(it.prot), carbs:n(it.carbs), fat:n(it.fat), source:'ia' }
+          usdaVerified++
+          const scale = grams/100
+          return {
+            name:String(it.name||''), grams, source:'usda', usdaMatch:match.matchedName,
+            cal:Math.round(match.per100g.cal*scale),
+            prot:n(match.per100g.prot*scale), carbs:n(match.per100g.carbs*scale),
+            fat:n(match.per100g.fat*scale), fiber:n((match.per100g.fiber||0)*scale),
+          }
+        })
+        if (usdaVerified>0) {
+          const totals = items.reduce((a,it)=>({cal:a.cal+(it.cal||0),prot:a.prot+(it.prot||0),carbs:a.carbs+(it.carbs||0),fat:a.fat+(it.fat||0),fiber:a.fiber+(it.fiber||0)}),{cal:0,prot:0,carbs:0,fat:0,fiber:0})
+          calories=Math.round(totals.cal); prot=n(totals.prot); carbs=n(totals.carbs); fat=n(totals.fat); fiber=n(totals.fiber)
+        }
+      }
+
+      setAiRes({ description:String(parsed.description||'Plato'), portionEstimate:String(Math.round(parseFloat(parsed.portionEstimate)||200)), calories, protein:prot, carbs, fat, fiber, confidence:['alta','media','baja'].includes(parsed.confidence)?parsed.confidence:'media', items, usdaVerified, notes:String(parsed.notes||'') })
       bumpUsage(userId,'aiPhoto'); setUsageTick(t=>t+1)
     } catch(e){ setAiErr(e.message) }
     setAiLoad(false); setAiProg(0)
@@ -878,11 +924,39 @@ Escribe el JSON entre estos markers:
     setManualLoad(true); setManualResult(null)
     try {
       const list = filled.map(i=>`- ${i.name.trim()}: ${i.grams}g`).join('\n')
-      const raw = await callClaude([{role:'user',content:`Calcula macros exactos para estos alimentos usando valores USDA. SOLO JSON entre ===J=== markers:\n${list}\n\n===J===\n{"items":[{"name":"","grams":0,"cal":0,"prot":0.0,"carbs":0.0,"fat":0.0,"fiber":0.0}],"total_cal":0,"total_prot":0.0,"total_carbs":0.0,"total_fat":0.0,"total_fiber":0.0}\n===J===`}], 1000)
+      const raw = await callClaude([{role:'user',content:`Calcula macros exactos para estos alimentos usando valores USDA. Para cada uno agrega "usda_query": su nombre en inglés tal como aparecería en USDA FoodData Central (ingrediente + método de cocción, ej. "chicken breast grilled" — nunca el nombre del platillo completo). SOLO JSON entre ===J=== markers:\n${list}\n\n===J===\n{"items":[{"name":"","usda_query":"","grams":0,"cal":0,"prot":0.0,"carbs":0.0,"fat":0.0,"fiber":0.0}],"total_cal":0,"total_prot":0.0,"total_carbs":0.0,"total_fat":0.0,"total_fiber":0.0}\n===J===`}], 1000)
       const m=raw.match(/===J===\s*([\s\S]*?)\s*===J===/)
       const parsed=robustParse(m?m[1]:raw)
       if(!parsed) throw new Error('Error calculando macros')
-      setManualResult(parsed)
+
+      let items = Array.isArray(parsed.items)?parsed.items:[]
+      let usdaVerified = 0
+      if (items.length === filled.length) {
+        const matches = await lookupUsda(items.map(it=>it.usda_query||it.name||''))
+        items = items.map((it,i)=>{
+          const match = matches[i]
+          const grams = parseFloat(filled[i].grams)||0
+          if(!match) return { name:String(it.name||filled[i].name), grams, cal:it.cal, prot:it.prot, carbs:it.carbs, fat:it.fat, fiber:it.fiber, source:'ia' }
+          usdaVerified++
+          const scale = grams/100
+          const r = v => Math.round(v*scale*10)/10
+          return { name:String(it.name||filled[i].name), grams, source:'usda', usdaMatch:match.matchedName, cal:Math.round(match.per100g.cal*scale), prot:r(match.per100g.prot), carbs:r(match.per100g.carbs), fat:r(match.per100g.fat), fiber:r(match.per100g.fiber||0) }
+        })
+      }
+
+      const totals = (items.length && usdaVerified>0)
+        ? items.reduce((a,it)=>({cal:a.cal+(it.cal||0),prot:a.prot+(it.prot||0),carbs:a.carbs+(it.carbs||0),fat:a.fat+(it.fat||0),fiber:a.fiber+(it.fiber||0)}),{cal:0,prot:0,carbs:0,fat:0,fiber:0})
+        : null
+
+      setManualResult({
+        items: items.length?items:parsed.items,
+        total_cal: totals?Math.round(totals.cal):parsed.total_cal,
+        total_prot: totals?Math.round(totals.prot*10)/10:parsed.total_prot,
+        total_carbs: totals?Math.round(totals.carbs*10)/10:parsed.total_carbs,
+        total_fat: totals?Math.round(totals.fat*10)/10:parsed.total_fat,
+        total_fiber: totals?Math.round(totals.fiber*10)/10:parsed.total_fiber,
+        usdaVerified,
+      })
     } catch(e){ setManualResult({error:e.message}) }
     setManualLoad(false)
   }
@@ -1443,6 +1517,7 @@ Escribe el JSON entre estos markers:
                           <span style={{display:'inline-flex',alignItems:'center',background:aiRes.confidence==='alta'?T.okBg:aiRes.confidence==='media'?T.warnBg:T.errBg,color:aiRes.confidence==='alta'?T.ok:aiRes.confidence==='media'?T.warn:T.err,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4}}>{aiRes.confidence==='alta'?'✓ Alta':'~ Media'}</span>
                           <span style={{display:'inline-flex',alignItems:'center',background:'#F0F0EC',color:T.sub,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4}}>~{aiRes.portionEstimate}g</span>
                           {tags.length>0&&<span style={{display:'inline-flex',alignItems:'center',background:T.protBg,color:T.prot,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4}}>🎯 {tags.length} confirmados</span>}
+                          {aiRes.usdaVerified>0&&<span style={{display:'inline-flex',alignItems:'center',background:T.blueBg,color:T.blue,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4}}>✓ {aiRes.usdaVerified}/{aiRes.items.length} verificado USDA</span>}
                         </div>
                       </div>
                       <div style={{textAlign:'right'}}>
@@ -1458,7 +1533,7 @@ Escribe el JSON entre estos markers:
                         </div>
                       ))}
                     </div>
-                    {aiRes.items?.length>0&&<div style={{marginBottom:10}}>{aiRes.items.map((it,i)=><div key={i} style={{display:'flex',justifyContent:'space-between',padding:'5px 0',borderBottom:i<aiRes.items.length-1?`1px dashed ${T.border}`:'none'}}><span style={{fontSize:12,color:T.sub}}>{it.name} <span style={{color:T.muted}}>{it.grams?Math.round(it.grams)+'g':''}</span></span><div style={{display:'flex',gap:6,fontSize:11,fontWeight:700}}><span style={{color:T.prot}}>{it.prot}p</span><span style={{color:T.carbs}}>{it.carbs}c</span><span style={{color:T.fat}}>{it.fat}g</span></div></div>)}</div>}
+                    {aiRes.items?.length>0&&<div style={{marginBottom:10}}>{aiRes.items.map((it,i)=><div key={i} style={{display:'flex',justifyContent:'space-between',padding:'5px 0',borderBottom:i<aiRes.items.length-1?`1px dashed ${T.border}`:'none'}}><span style={{fontSize:12,color:T.sub}}>{it.name} <span style={{color:T.muted}}>{it.grams?Math.round(it.grams)+'g':''}</span>{it.source==='usda'&&<span title={it.usdaMatch} style={{color:T.blue,fontSize:9,fontWeight:700,marginLeft:5}}>USDA</span>}</span><div style={{display:'flex',gap:6,fontSize:11,fontWeight:700}}><span style={{color:T.prot}}>{it.prot}p</span><span style={{color:T.carbs}}>{it.carbs}c</span><span style={{color:T.fat}}>{it.fat}g</span></div></div>)}</div>}
                     {aiRes.notes&&<div style={{fontSize:11,color:T.muted,paddingTop:10,borderTop:`1px solid ${T.border}`,lineHeight:1.7}}>{aiRes.notes}</div>}
                   </Card>
                   <div style={{display:'flex',gap:8}}>
@@ -1486,7 +1561,10 @@ Escribe el JSON entre estos markers:
                 <BtnPrimary onClick={calcManual} disabled={manualLoad} style={{marginBottom:12,opacity:manualLoad?.6:1}}>{manualLoad?'Calculando…':'Calcular macros exactos'}</BtnPrimary>
                 {manualResult&&!manualResult.error&&<div className="fade-up">
                   <Card style={{marginBottom:12}}>
-                    <SLabel>Resultado exacto · USDA</SLabel>
+                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                      <SLabel>Resultado exacto · USDA</SLabel>
+                      {manualResult.usdaVerified>0&&<span style={{display:'inline-flex',alignItems:'center',background:T.blueBg,color:T.blue,fontSize:10,fontWeight:600,padding:'2px 8px',borderRadius:4,marginBottom:10}}>✓ {manualResult.usdaVerified}/{(manualResult.items||[]).length} verificado USDA</span>}
+                    </div>
                     <div style={{display:'flex',gap:8,marginBottom:12}}>
                       {[{l:'kcal',v:manualResult.total_cal,c:T.text,bg:T.bg},{l:'Prot',v:manualResult.total_prot,c:T.prot,bg:T.protBg},{l:'Carbs',v:manualResult.total_carbs,c:T.carbs,bg:T.carbsBg},{l:'Grasa',v:manualResult.total_fat,c:T.fat,bg:T.fatBg}].map(m=>(
                         <div key={m.l} style={{flex:1,background:m.bg,borderRadius:10,padding:'10px 6px',textAlign:'center'}}>
@@ -1495,7 +1573,7 @@ Escribe el JSON entre estos markers:
                         </div>
                       ))}
                     </div>
-                    {(manualResult.items||[]).map((it,i)=><div key={i} style={{display:'flex',justifyContent:'space-between',padding:'5px 0',borderBottom:i<manualResult.items.length-1?`1px dashed ${T.border}`:'none'}}><span style={{fontSize:12,color:T.sub}}>{it.name} <span style={{color:T.muted}}>{it.grams}g</span></span><div style={{display:'flex',gap:6,fontSize:11,fontWeight:700}}><span style={{color:T.text}}>{it.cal}k</span><span style={{color:T.prot}}>{it.prot}p</span><span style={{color:T.carbs}}>{it.carbs}c</span><span style={{color:T.fat}}>{it.fat}g</span></div></div>)}
+                    {(manualResult.items||[]).map((it,i)=><div key={i} style={{display:'flex',justifyContent:'space-between',padding:'5px 0',borderBottom:i<manualResult.items.length-1?`1px dashed ${T.border}`:'none'}}><span style={{fontSize:12,color:T.sub}}>{it.name} <span style={{color:T.muted}}>{it.grams}g</span>{it.source==='usda'&&<span title={it.usdaMatch} style={{color:T.blue,fontSize:9,fontWeight:700,marginLeft:5}}>USDA</span>}</span><div style={{display:'flex',gap:6,fontSize:11,fontWeight:700}}><span style={{color:T.text}}>{it.cal}k</span><span style={{color:T.prot}}>{it.prot}p</span><span style={{color:T.carbs}}>{it.carbs}c</span><span style={{color:T.fat}}>{it.fat}g</span></div></div>)}
                   </Card>
                   <div style={{display:'flex',gap:8}}>
                     <BtnPrimary onClick={()=>addAiMeal({description:manualItems.filter(i=>i.name).map(i=>i.name).join(', '),portionEstimate:String(manualItems.reduce((s,i)=>s+(parseFloat(i.grams)||0),0)),calories:manualResult.total_cal,protein:manualResult.total_prot,carbs:manualResult.total_carbs,fat:manualResult.total_fat,fiber:manualResult.total_fiber||0})} style={{flex:1}}>+ Agregar al registro</BtnPrimary>
