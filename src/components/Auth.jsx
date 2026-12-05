@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { signIn, signUp } from '../lib/supabase'
+import { signIn, signUp, signInWithOAuth } from '../lib/supabase'
 import { T } from '../theme'
 
 export default function Auth({ themeMode, toggleTheme }) {
@@ -10,6 +10,14 @@ export default function Auth({ themeMode, toggleTheme }) {
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState(null)
   const [success, setSuccess]   = useState(null)
+  const [oauthLoading, setOauthLoading] = useState(null) // 'google' | 'apple' | null
+
+  const handleOAuth = async (provider) => {
+    setOauthLoading(provider); setError(null)
+    const { error: e } = await signInWithOAuth(provider)
+    if (e) { setError(e.message); setOauthLoading(null) }
+    // on success the browser redirects away, so no need to reset loading here
+  }
 
   const inp = {
     background: T.bg, border: `1.5px solid ${T.border}`, borderRadius: 10,
@@ -91,6 +99,21 @@ export default function Auth({ themeMode, toggleTheme }) {
           <button onClick={handleSubmit} disabled={loading} style={{ background: T.text, border: 'none', borderRadius: 12, color: T.textInverse, fontWeight: 700, padding: '14px 20px', cursor: loading ? 'not-allowed' : 'pointer', fontSize: 14, width: '100%', opacity: loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
             {loading ? 'Cargando…' : mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}
           </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '18px 0' }}>
+            <div style={{ flex: 1, height: 1, background: T.border }} />
+            <div style={{ fontSize: 11, color: T.muted }}>o continúa con</div>
+            <div style={{ flex: 1, height: 1, background: T.border }} />
+          </div>
+
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button onClick={() => handleOAuth('google')} disabled={!!oauthLoading} style={{ flex: 1, background: T.bg, border: `1.5px solid ${T.border}`, borderRadius: 12, color: T.text, fontWeight: 600, padding: '12px 14px', cursor: oauthLoading ? 'not-allowed' : 'pointer', fontSize: 13, opacity: oauthLoading && oauthLoading !== 'google' ? 0.5 : 1 }}>
+              {oauthLoading === 'google' ? 'Conectando…' : 'Google'}
+            </button>
+            <button onClick={() => handleOAuth('apple')} disabled={!!oauthLoading} style={{ flex: 1, background: T.bg, border: `1.5px solid ${T.border}`, borderRadius: 12, color: T.text, fontWeight: 600, padding: '12px 14px', cursor: oauthLoading ? 'not-allowed' : 'pointer', fontSize: 13, opacity: oauthLoading && oauthLoading !== 'apple' ? 0.5 : 1 }}>
+              {oauthLoading === 'apple' ? 'Conectando…' : 'Apple'}
+            </button>
+          </div>
 
           <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13, color: T.muted }}>
             {mode === 'login' ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}{' '}
