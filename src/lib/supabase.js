@@ -3,7 +3,10 @@ import { createClient } from '@supabase/supabase-js'
 const supabaseUrl  = import.meta.env.VITE_SUPABASE_URL
 const supabaseKey  = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-export const supabase = createClient(supabaseUrl, supabaseKey)
+// db.schema: 'macrofire' en vez de 'public' — así este proyecto de Supabase
+// puede compartirse con otra app (ej. FireChat) sin chocar nombres de tabla.
+// Auth no se ve afectado por esto (vive a nivel de proyecto, no de schema).
+export const supabase = createClient(supabaseUrl, supabaseKey, { db: { schema: 'macrofire' } })
 
 // ─── Auth helpers ─────────────────────────────────────────────────────────────
 export const signUp = (email, password) =>
