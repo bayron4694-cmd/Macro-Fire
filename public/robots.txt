@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /bienvenida
+Allow: /privacidad
+Disallow: /
+
+Sitemap: https://macro-fire-five.vercel.app/sitemap.xml

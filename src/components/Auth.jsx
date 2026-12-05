@@ -101,7 +101,7 @@ export default function Auth({ themeMode, toggleTheme }) {
         </div>
 
         <div style={{ textAlign: 'center', marginTop: 20, fontSize: 11, color: T.muted }}>
-          Tu información está protegida con encriptación
+          Tu información está protegida con encriptación · <a href="/privacidad" style={{ color: T.muted }}>Privacidad y términos</a>
         </div>
       </div>
     </div>
